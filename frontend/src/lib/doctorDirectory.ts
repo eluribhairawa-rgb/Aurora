@@ -92,7 +92,7 @@ export function useFeeQuote(doctorName?: string | null, patientId?: string | nul
     if (patientId) params.set("patient_id", patientId);
     if (appointmentDate) params.set("appointment_date", appointmentDate);
     apiFetch<FeeQuote>(`/api/op/fee-preview?${params.toString()}`)
-      .then((q) => { if (!cancelled) setQuote(q); })
+      .then((q) => { if (!cancelled) setQuote(q && q.fee != null ? q : null); })
       .catch(() => { if (!cancelled) setQuote(null); });
     return () => { cancelled = true; };
   }, [doctorName, patientId, appointmentDate]);

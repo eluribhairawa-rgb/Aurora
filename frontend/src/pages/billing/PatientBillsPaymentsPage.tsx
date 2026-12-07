@@ -94,7 +94,19 @@ export default function PatientBillsPaymentsPage({ setNotice, onNavigate, select
     try {
       const res = await apiFetch(`/api/billing/patient-bills/${encodeURIComponent(searchKey.trim())}`);
       if (res && res.patient) {
-        setPatientData(res);
+        // The API sends recent_payments ({receipt_no, date_time, service, mode, amount});
+        // the receipts table and receipt print read {receipt_no, created_at, receipt_type, payment_mode, total_amount}.
+        const receipts = (res.receipts || (res.recent_payments || []).map((r: any, i: number) => ({
+          id: r.id ?? `${r.receipt_no}-${i}`,
+          receipt_no: r.receipt_no,
+          created_at: r.created_at || r.date_time,
+          time: String(r.date_time || "").split(" ").slice(1).join(" "),
+          receipt_type: r.service,
+          payment_mode: r.mode,
+          total_amount: r.amount,
+          amount: r.amount,
+        })));
+        setPatientData({ ...res, receipts });
         localStorage.removeItem("selected_billing_patient");
 
         // Automatically select unpaid bills

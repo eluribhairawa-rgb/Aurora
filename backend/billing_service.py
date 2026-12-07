@@ -2146,17 +2146,18 @@ def get_patient_bills_and_history(db: Session, patient_id_or_q: str):
                 "items": items,
             })
 
-        # Fetch recent payments for this patient
+        # Recent payments for this patient: every payment on any of their invoices (OP desk,
+        # Lab & Diagnostics billing, pharmacy counter and multi-bill collections alike).
         cursor.execute(
             """
-            SELECT fr.receipt_no, fr.created_at, fr.total_amount, rpl.payment_mode,
-                   ria.invoice_id, i.invoice_no, i.module
-            FROM financial_receipts fr
-            LEFT JOIN receipt_payment_lines rpl ON rpl.receipt_id = fr.id
-            LEFT JOIN receipt_invoice_allocations ria ON ria.receipt_id = fr.id
-            LEFT JOIN invoices i ON i.id = ria.invoice_id
-            WHERE fr.patient_id = ?
-            ORDER BY fr.created_at DESC LIMIT 15
+            SELECT ip.id, ip.created_at, ip.amount, ip.payment_mode,
+                   COALESCE(NULLIF(ip.receipt_no, ''), fr.receipt_no, 'PMT-' || ip.id) AS receipt_no,
+                   i.invoice_no, i.module
+            FROM invoice_payments ip
+            JOIN invoices i ON i.id = ip.invoice_id
+            LEFT JOIN financial_receipts fr ON fr.id = ip.canonical_receipt_id
+            WHERE i.patient_id = ?
+            ORDER BY ip.created_at DESC, ip.id DESC LIMIT 15
             """,
             (pid,)
         )
@@ -2164,11 +2165,12 @@ def get_patient_bills_and_history(db: Session, patient_id_or_q: str):
         for r in cursor.fetchall():
             dt_str = str(r["created_at"])[:16] if r["created_at"] else "-"
             recent_payments.append({
+                "id": r["id"],
                 "receipt_no": r["receipt_no"],
                 "date_time": dt_str,
                 "service": f"{r['module'] or 'Bill'} ({r['invoice_no'] or 'Payment'})",
                 "mode": (r["payment_mode"] or "Cash").upper(),
-                "amount": float(to_decimal(r["total_amount"])),
+                "amount": float(to_decimal(r["amount"])),
             })
 
         return {

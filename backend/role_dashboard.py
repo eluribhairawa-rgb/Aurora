@@ -542,67 +542,67 @@ def _pharmacist(db: Session, user: dict, day: str, perms: set) -> dict:
 
 
 def _lab(db: Session, user: dict, day: str, perms: set) -> dict:
+    """Lab & Diagnostics is billing only (lab_billing.py): today's lab bills, money in, dues."""
     p = {"day": day}
-    ov = lq.get_diag_overview(db)
-    orders_day = _scalar(db, "SELECT COUNT(*) FROM diag_orders WHERE status = 'confirmed' AND DATE(created_at) = DATE(:day)", p)
-    released_day = _scalar(db, """
-        SELECT COUNT(*) FROM diag_reports WHERE status = 'released' AND DATE(released_at) = DATE(:day)
+    lab_day = "UPPER(COALESCE(i.module, '')) = 'LAB' AND COALESCE(i.is_cancelled, FALSE) = FALSE"
+    today = _rows(db, f"""
+        SELECT COUNT(*) AS cnt, COALESCE(SUM(i.total_amount), 0) AS billed, COALESCE(SUM(i.due_amount), 0) AS due
+        FROM invoices i WHERE {lab_day}
+          AND DATE(timezone('Asia/Kolkata', CAST(i.created_at AS timestamptz))) = DATE(:day)
+    """, p)[0]
+    collected = _scalar(db, f"""
+        SELECT COALESCE(SUM(ip.amount), 0) FROM invoice_payments ip JOIN invoices i ON i.id = ip.invoice_id
+        WHERE {lab_day} AND DATE(timezone('Asia/Kolkata', CAST(ip.created_at AS timestamptz))) = DATE(:day)
     """, p)
-    stage_rows = _rows(db, """
-        SELECT oi.progress_status AS status, COUNT(*) AS c
-        FROM diag_order_items oi JOIN diag_orders o ON o.id = oi.order_id
-        WHERE o.status = 'confirmed' AND oi.cancelled_at IS NULL AND DATE(o.created_at) = DATE(:day)
+    tests = _scalar(db, f"""
+        SELECT COUNT(*) FROM lab_bill_items li JOIN invoices i ON i.id = li.invoice_id
+        WHERE {lab_day} AND DATE(timezone('Asia/Kolkata', CAST(i.created_at AS timestamptz))) = DATE(:day)
+    """, p)
+    open_dues = _rows(db, f"""
+        SELECT COUNT(*) AS cnt, COALESCE(SUM(i.due_amount), 0) AS due FROM invoices i WHERE {lab_day} AND i.due_amount > 0
+    """, p)[0]
+    status_rows = _rows(db, f"""
+        SELECT CASE WHEN i.due_amount <= 0 THEN 'paid' WHEN i.paid_amount > 0 THEN 'partial' ELSE 'due' END AS status,
+               COUNT(*) AS c
+        FROM invoices i WHERE {lab_day}
+          AND DATE(timezone('Asia/Kolkata', CAST(i.created_at AS timestamptz))) = DATE(:day)
         GROUP BY 1
     """, p)
-    stages = _status_breakdown(stage_rows, [
-        ("Ordered", ("ordered",)),
-        ("Collected / Received", ("collected", "received")),
-        ("In Progress", ("in_progress", "exam_completed", "results_entered")),
-        ("Authorized / Released", ("authorized", "released")),
-    ])
-    stat_list = _rows(db, """
-        SELECT o.order_no, COALESCE(o.patient_id, o.walkin_name) AS patient, oi.service_name, oi.progress_status
-        FROM diag_order_items oi JOIN diag_orders o ON o.id = oi.order_id
-        WHERE o.status = 'confirmed' AND oi.cancelled_at IS NULL
-          AND oi.progress_status NOT IN ('released', 'cancelled')
-        ORDER BY CASE o.priority WHEN 'STAT' THEN 0 WHEN 'Urgent' THEN 1 ELSE 2 END, o.created_at
-        LIMIT 8
+    recent = _rows(db, f"""
+        SELECT i.invoice_no, TRIM(CONCAT_WS(' ', pt.name, pt.last_name)) AS patient, i.total_amount, i.due_amount
+        FROM invoices i LEFT JOIN patients pt ON pt.patient_id = i.patient_id
+        WHERE {lab_day} AND i.due_amount > 0
+        ORDER BY i.created_at DESC LIMIT 8
     """, p)
-    qc_holds = _scalar(db, "SELECT COUNT(*) FROM diag_qc_holds WHERE status <> 'released'", p)
-
     return {
-        "scope_label": "Laboratory & diagnostics worklist",
+        "scope_label": "Lab & diagnostics billing",
         "kpis": [
-            kpi("orders", "Orders", orders_day, sub="Confirmed diagnostic orders", icon="clipboard",
-                accent="indigo", page=None),
-            kpi("collection", "Pending Collection", int(ov.get("pending_collection") or 0), sub="Samples to collect",
-                icon="flask", accent="amber", page=None),
-            kpi("processing", "In Processing", int(ov.get("in_processing") or 0), sub="Received / under test",
-                icon="clock", accent="blue", page=None),
-            kpi("validation", "Awaiting Validation", int(ov.get("pending_validation") or 0),
-                sub=f"{int(ov.get('ready_for_release') or 0)} ready for release", icon="check", accent="violet",
-                page=None),
-            kpi("stat", "STAT Cases", int(ov.get("stat_cases") or 0), sub=f"{int(ov.get('overdue_count') or 0)} past TAT",
-                icon="alert", accent="red", page=None),
-            kpi("released", "Reports Released", released_day, sub="Released on this day", icon="doc",
-                accent="green", page=None),
+            kpi("bills", "Lab Bills", int(today.get("cnt") or 0), sub="Bills made on this day", icon="clipboard",
+                accent="indigo", page="lab-billing"),
+            kpi("tests", "Tests Billed", int(tests or 0), sub="Test lines on this day's bills", icon="flask",
+                accent="blue", page="lab-billing"),
+            kpi("billed", "Billed", _num(today.get("billed")), fmt="currency", sub="Net amount billed",
+                icon="doc", accent="violet", page="lab-billing"),
+            kpi("collected", "Collected", _num(collected), fmt="currency", sub="Payments received on this day",
+                icon="check", accent="green", page="lab-billing"),
+            kpi("due_today", "Due (today's bills)", _num(today.get("due")), fmt="currency", sub="Still to collect",
+                icon="clock", accent="amber", page="lab-billing"),
+            kpi("open_dues", "All Open Dues", _num(open_dues.get("due")), fmt="currency",
+                sub=f"{int(open_dues.get('cnt') or 0)} bill(s) with a balance", icon="alert", accent="red", page="lab-billing"),
         ],
         "tasks": [
-            task("collect", "Samples awaiting collection", ov.get("pending_collection") or 0, page=None, severity="high", icon="🧪"),
-            task("validate", "Reports awaiting validation", ov.get("pending_validation") or 0, page=None, severity="high", icon="✅"),
-            task("release", "Authorized reports to release", ov.get("ready_for_release") or 0, page=None, icon="📤"),
-            task("critical", "Open critical value alerts", ov.get("critical_alerts_open") or 0, page=None, severity="high", icon="🚨"),
-            task("overdue", "Tests past turnaround time", ov.get("overdue_count") or 0, page=None, severity="high", icon="⏰"),
-            task("qc", "QC holds blocking results", qc_holds, page=None, icon="🛠️"),
+            task("dues", "Lab bills with a balance to collect", open_dues.get("cnt") or 0, page="lab-billing", severity="high", icon="💳"),
         ],
-        "breakdown": {"title": "Test Progress", "items": stages, "page": None},
+        "breakdown": {"title": "Today's Bills by Status", "page": "lab-billing", "items": _status_breakdown(status_rows, [
+            ("Paid", ("paid",)), ("Partly paid", ("partial",)), ("Due", ("due",)),
+        ])},
         "worklist": {
-            "title": "Priority Worklist",
-            "page": None,
-            "columns": ["Order", "Patient", "Test", "Stage"],
-            "rows": [[r.get("order_no"), r.get("patient") or "-", r.get("service_name"),
-                      (r.get("progress_status") or "").replace("_", " ").title()] for r in stat_list],
-            "empty": "No open tests.",
+            "title": "Bills with a Balance",
+            "page": "lab-billing",
+            "columns": ["Bill No", "Patient", "Total", "Due"],
+            "rows": [[r.get("invoice_no"), r.get("patient") or "-", f"₹{_num(r.get('total_amount')):,.2f}",
+                      f"₹{_num(r.get('due_amount')):,.2f}"] for r in recent],
+            "empty": "No lab bills with a balance.",
         },
     }
 

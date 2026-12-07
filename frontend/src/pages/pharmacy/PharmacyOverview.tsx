@@ -411,10 +411,9 @@ export default function PharmacyOverview({ setNotice, onNavigate }: Props) {
       secondaryValue: `${s?.ipd_indents_count || 0} Indents`,
       countLabel: "PENDING INDENTS",
       countValue: s?.pending_ward_indents || 0,
+      // Only what is recorded: ward issues posted to inpatient accounts today (no invented ward split).
       rows: [
-        { channel: "General Ward Inpatient Issues", details: "Billed directly to bed folios", amount: roundPaise((s?.ipd_consumption_today || 0) * 0.5) },
-        { channel: "ICU / Critical Care Medications", details: "STAT and IV infusion drugs", amount: roundPaise((s?.ipd_consumption_today || 0) * 0.35) },
-        { channel: "Single Deluxe Room Issues", details: "Direct room delivery", amount: roundPaise((s?.ipd_consumption_today || 0) * 0.15) },
+        { channel: "Inpatient Ward Issues", details: `${s?.ipd_indents_count || 0} issues posted to inpatient accounts today`, amount: roundPaise(s?.ipd_consumption_today || 0) },
       ],
     });
   };
@@ -429,9 +428,9 @@ export default function PharmacyOverview({ setNotice, onNavigate }: Props) {
       secondaryValue: `${s?.emergency_count || 0} Dispenses`,
       countLabel: "URGENT DRUGS",
       countValue: s?.emergency_count || 0,
+      // Only what is recorded: emergency issues today (no invented drug-category split).
       rows: [
-        { channel: "STAT Resuscitation Drugs", details: "Life-saving emergency injections & IV fluids", amount: roundPaise((s?.emergency_sales_today || 0) * 0.7) },
-        { channel: "Casualty Counter Issues", details: "Emergency room dressings and analgesics", amount: roundPaise((s?.emergency_sales_today || 0) * 0.3) },
+        { channel: "Emergency Issues", details: `${s?.emergency_count || 0} emergency counter & triage issues today`, amount: roundPaise(s?.emergency_sales_today || 0) },
       ],
     });
   };

@@ -836,11 +836,38 @@ def get_patient_journey(db, patient_id, encounter_type=None, encounter_id=None):
                 next_row = cursor.fetchone()
                 visit_end = _iso(next_row["next_day"])[:10] if next_row and next_row["next_day"] else None
 
+            # Exact boundaries for bills: when the patient has another visit the same day, this
+            # visit's bills are the ones between its appointment and the next one (by time).
+            visit_start_at = visit_end_at = None
+            appt_at = _parse_dt(_iso(appt.get("appointment_date"))) if appt.get("appointment_date") else None
+            if appt_day and appt_at:
+                cursor.execute(
+                    "SELECT 1 FROM appointments WHERE patient_id = ? AND DATE(appointment_date) = DATE(?) "
+                    "AND appointment_date < ? AND status <> 'cancelled' LIMIT 1",
+                    (patient_id, appt_day, appt_at),
+                )
+                if cursor.fetchone():
+                    visit_start_at = appt_at
+                cursor.execute(
+                    "SELECT MIN(appointment_date) AS next_at FROM appointments "
+                    "WHERE patient_id = ? AND appointment_date > ? AND status <> 'cancelled'",
+                    (patient_id, appt_at),
+                )
+                nxt = cursor.fetchone()
+                visit_end_at = _parse_dt(_iso(nxt["next_at"])) if nxt and nxt["next_at"] else None
+
             def in_visit(value):
                 day = (_iso(value) or "")[:10]
                 if not appt_day or not day:
                     return True
-                return day >= appt_day and (visit_end is None or day < visit_end)
+                if day < appt_day or (visit_end is not None and day >= visit_end):
+                    return False
+                at = _parse_dt(_iso(value))
+                if at and visit_start_at and at < visit_start_at:
+                    return False
+                if at and visit_end_at and at >= visit_end_at:
+                    return False
+                return True
 
             reg_day = (_iso(patient.get("created_at")) or "")[:10]
             vitals_since = min([d for d in (appt_day, reg_day) if d], default="") if is_first else appt_day

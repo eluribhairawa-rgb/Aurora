@@ -566,6 +566,19 @@ export default function PharmacyPurchasesGrn({ setNotice, onNavigate }: Props) {
         setNotice({ type: "warning", message: "All items must have Medicine Name, Batch No, and Expiry Date." });
         return;
       }
+      // A partly typed date (e.g. a 6-digit year) is not a date: say so instead of saving nothing.
+      const realDate = (v: string) => {
+        const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v || "");
+        return !!m && +m[1] >= 1900 && +m[1] <= 2200 && +m[2] >= 1 && +m[2] <= 12 && +m[3] >= 1 && +m[3] <= 31;
+      };
+      if (!realDate(item.expiry_date)) {
+        setNotice({ type: "warning", message: `${item.medicine_name}: enter a valid Expiry Date (DD/MM/YYYY).` });
+        return;
+      }
+      if (item.mfg_date && !realDate(item.mfg_date)) {
+        setNotice({ type: "warning", message: `${item.medicine_name}: enter a valid Mfg Date (DD/MM/YYYY) or clear it.` });
+        return;
+      }
       if (item.mfg_date && item.mfg_date > item.expiry_date) {
         setNotice({ type: "warning", message: `${item.medicine_name}: Mfg Date cannot be after Expiry Date.` });
         return;

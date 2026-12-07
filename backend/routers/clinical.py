@@ -376,7 +376,10 @@ def op_fee_preview(doctor_name: str, patient_id: str | None = None, appointment_
             "visit_type": visit_type, "fee_kind": fee_kind,
         })
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+        # Only a preview: a doctor not (yet) in Doctor Scheduling is not an error for the screen.
+        # Booking itself (POST /appointments) still refuses with this message.
+        return {"fee": None, "fee_kind": None, "validity_days": None, "last_consultation_date": None,
+                "valid_until": None, "review_used": False, "message": str(exc)}
 
 
 @router.put("/op/doctor-schedules/{schedule_id}")

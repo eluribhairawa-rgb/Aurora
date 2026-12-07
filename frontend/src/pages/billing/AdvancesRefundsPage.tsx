@@ -1213,14 +1213,19 @@ export default function AdvancesRefundsPage({ setNotice, onNavigate, selectedPat
                                   printViaIframe(
                                     buildPrintDocumentHtml({
                                       title: `Credit Note ${cn.credit_note_no}`,
-                                      subtitle: `Invoice #${cn.invoice_id} · Status: ${cn.status}`,
-                                      rows: [
-                                        { label: "Credit Note No", value: cn.credit_note_no },
-                                        { label: "Subtotal", value: `₹${fmt(cn.subtotal)}` },
-                                        { label: "GST", value: `₹${fmt(cn.gst_amount)}` },
-                                        { label: "Total", value: `₹${fmt(cn.total_amount)}` },
-                                        { label: "Reason", value: cn.reason },
+                                      subtitleLines: ["HospAI · Billing Department", `Invoice #${cn.invoice_id}`, `Status: ${cn.status}`],
+                                      meta: [
+                                        { label: "Credit Note No", value: String(cn.credit_note_no || "-") },
+                                        { label: "Invoice", value: `#${cn.invoice_id}` },
+                                        { label: "Status", value: String(cn.status || "-") },
                                       ],
+                                      columns: ["Item", "Details"],
+                                      rows: [
+                                        ["Reason", cn.reason || "-"],
+                                        ["Subtotal", `₹${fmt(cn.subtotal)}`],
+                                        ["GST", `₹${fmt(cn.gst_amount)}`],
+                                      ],
+                                      totals: [{ label: "Credit total", value: `₹${fmt(cn.total_amount)}`, grand: true }],
                                     })
                                   )
                                 }

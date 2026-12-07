@@ -1132,6 +1132,18 @@ export default function DoctorPrescriptionPage({ setNotice, onOpenPatient, onNav
   };
 
   // Select patient from queue
+  // After a reload the visit is still "In Consultation" on the server; reopen it once so the
+  // doctor does not have to find and re-select the patient.
+  const restoredConsultation = useRef(false);
+  useEffect(() => {
+    if (restoredConsultation.current || activeQueueItem || !queue.length) return;
+    const mine = queue.filter((q) => q.status === "In Consultation"
+      && (!scopedDoctor || (q.doctor || "").trim().toLowerCase() === scopedDoctor.trim().toLowerCase()));
+    restoredConsultation.current = true;
+    if (mine.length === 1) void handleSelectPatient(mine[0]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [queue, activeQueueItem, scopedDoctor]);
+
   const handleSelectPatient = async (patient: QueueItem) => {
     // Enforce single active consultation limit per doctor
     if (patient.status === "Waiting") {
@@ -1799,7 +1811,8 @@ export default function DoctorPrescriptionPage({ setNotice, onOpenPatient, onNav
               </svg>
             </div>
             <div>
-              <div className="doctor-rx-profile-name">{doctorName}</div>
+              {/* A doctor login sees themself; anyone else sees which doctor the Rx is being written for. */}
+              <div className="doctor-rx-profile-name">{scopedDoctor ? doctorName : doctorName ? `Consulting: ${doctorName}` : "No doctor selected"}</div>
               <div className="doctor-rx-profile-dept">{department}</div>
             </div>
           </div>
