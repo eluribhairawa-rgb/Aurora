@@ -1,3 +1,4 @@
+import { inr } from "../../lib/format";
 import { useEffect, useMemo, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { Button, Input, Modal } from "../../components/ui";
@@ -867,11 +868,11 @@ export default function PharmacyOverview({ setNotice, onNavigate }: Props) {
               </svg>
             </div>
             <p className="pharm-ov-kpi-label">Today's Sales</p>
-            <h3 className="pharm-ov-kpi-val">₹{(summary?.sales_today ?? 0).toLocaleString("en-IN")}</h3>
+            <h3 className="pharm-ov-kpi-val">₹{inr((summary?.sales_today ?? 0))}</h3>
             <span className="pharm-ov-kpi-sub">
               {salesTrendPercent !== null
                 ? `${salesTrendPercent >= 0 ? "▲ +" : "▼ "}${salesTrendPercent}% vs yesterday`
-                : `Previous day: ₹${(summary?.sales_yesterday ?? 0).toLocaleString("en-IN")}`}
+                : `Previous day: ₹${inr((summary?.sales_yesterday ?? 0))}`}
             </span>
           </button>
 
@@ -888,7 +889,7 @@ export default function PharmacyOverview({ setNotice, onNavigate }: Props) {
               </svg>
             </div>
             <p className="pharm-ov-kpi-label">OP Sales</p>
-            <h3 className="pharm-ov-kpi-val">₹{(summary?.opd_sales_today ?? 0).toLocaleString("en-IN")}</h3>
+            <h3 className="pharm-ov-kpi-val">₹{inr((summary?.opd_sales_today ?? 0))}</h3>
             <span className="pharm-ov-kpi-sub">{summary?.opd_prescriptions_count ?? 0} counter bills</span>
           </button>
 
@@ -906,7 +907,7 @@ export default function PharmacyOverview({ setNotice, onNavigate }: Props) {
               </svg>
             </div>
             <p className="pharm-ov-kpi-label">IPD Pharmacy Charges</p>
-            <h3 className="pharm-ov-kpi-val">₹{(summary?.ipd_consumption_today ?? 0).toLocaleString("en-IN")}</h3>
+            <h3 className="pharm-ov-kpi-val">₹{inr((summary?.ipd_consumption_today ?? 0))}</h3>
             <span className="pharm-ov-kpi-sub">{summary?.ipd_indents_count ?? 0} ward issues posted</span>
           </button>
 
@@ -922,7 +923,7 @@ export default function PharmacyOverview({ setNotice, onNavigate }: Props) {
               </svg>
             </div>
             <p className="pharm-ov-kpi-label">Emergency Sales</p>
-            <h3 className="pharm-ov-kpi-val">₹{(summary?.emergency_sales_today ?? 0).toLocaleString("en-IN")}</h3>
+            <h3 className="pharm-ov-kpi-val">₹{inr((summary?.emergency_sales_today ?? 0))}</h3>
             <span className="pharm-ov-kpi-sub">{summary?.emergency_count ?? 0} emergency issues</span>
           </button>
 
@@ -938,7 +939,7 @@ export default function PharmacyOverview({ setNotice, onNavigate }: Props) {
               </svg>
             </div>
             <p className="pharm-ov-kpi-label">Stock Value</p>
-            <h3 className="pharm-ov-kpi-val">₹{totalValuation.toLocaleString("en-IN")}</h3>
+            <h3 className="pharm-ov-kpi-val">₹{inr(totalValuation)}</h3>
             <span className="pharm-ov-kpi-sub">{totalUnits.toLocaleString("en-IN")} units available</span>
           </button>
 
@@ -1190,7 +1191,7 @@ export default function PharmacyOverview({ setNotice, onNavigate }: Props) {
           <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <span style={{ fontSize: "12.5px", color: "#475569" }}>Total Stock Value</span>
-              <span style={{ fontSize: "13px", fontWeight: 800, color: "#0f172a" }}>₹{totalValuation.toLocaleString("en-IN")}</span>
+              <span style={{ fontSize: "13px", fontWeight: 800, color: "#0f172a" }}>₹{inr(totalValuation)}</span>
             </div>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <span style={{ fontSize: "12.5px", color: "#475569" }}>Available In-Stock Items</span>
@@ -1565,7 +1566,7 @@ export default function PharmacyOverview({ setNotice, onNavigate }: Props) {
                     {m.total_qty} units
                   </td>
                   <td style={{ padding: "8px 10px", textAlign: "right", fontWeight: 700, color: "#0f172a" }}>
-                    ₹{Number(m.total_amount || 0).toLocaleString("en-IN")}
+                    ₹{inr(Number(m.total_amount || 0))}
                   </td>
                   <td style={{ padding: "8px 10px", textAlign: "center", color: "#64748b" }}>
                     <span style={{ background: "#f0fdfa", color: "#1B3B5A", padding: "2px 6px", borderRadius: "4px", fontSize: "11px", fontWeight: 600 }}>
@@ -2301,13 +2302,13 @@ export default function PharmacyOverview({ setNotice, onNavigate }: Props) {
           <div className="hosp-revenue-pop-summary">
             <div>
               <span>TOTAL VALUE</span>
-              <strong>₹{pharmacyPopup.total.toLocaleString("en-IN")}</strong>
+              <strong>₹{inr(pharmacyPopup.total)}</strong>
             </div>
             <div>
               <span>{pharmacyPopup.secondaryLabel}</span>
               <strong>
                 {typeof pharmacyPopup.secondaryValue === "number"
-                  ? `₹${pharmacyPopup.secondaryValue.toLocaleString("en-IN")}`
+                  ? `₹${inr(pharmacyPopup.secondaryValue)}`
                   : pharmacyPopup.secondaryValue}
               </strong>
             </div>
@@ -2328,7 +2329,7 @@ export default function PharmacyOverview({ setNotice, onNavigate }: Props) {
                   <strong>{row.channel}</strong>
                   <p style={{ margin: "2px 0 0 0", fontSize: "11.5px", color: "#64748b" }}>{row.details}</p>
                 </div>
-                <strong style={{ color: "#0f172a" }}>₹{row.amount.toLocaleString("en-IN")}</strong>
+                <strong style={{ color: "#0f172a" }}>₹{inr(row.amount)}</strong>
               </div>
             ))}
           </div>

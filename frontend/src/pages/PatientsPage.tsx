@@ -8,7 +8,7 @@ import DocumentUploadDropzone from "../components/DocumentUploadDropzone";
 import { Alert, Badge, Button, Checkbox, ConfirmDialog, Input, Modal, Select, Table, TableCell, TableHead, TableRow, Tabs, TabsContent, TabsTrigger, Textarea } from "../components/ui";
 import { API_BASE, SUPPORTED_DOCUMENT_ACCEPT, SUPPORTED_DOCUMENT_EXTENSIONS } from "../lib/constants";
 import { apiFetch, reportError } from "../lib/api";
-import { calculateAgeFromDob, formatDate, formatDateTimeIST, getISTDateTimeKey, getTimestamp, stripUploadTimestampPrefix } from "../lib/format";
+import { calculateAgeFromDob, formatDate, formatDateTimeIST, getISTDateTimeKey, getTimestamp, stripUploadTimestampPrefix, inrDigits } from "../lib/format";
 import { printViaIframe } from "../lib/printViaIframe";
 import { exportPDF, downloadPDF, patientFilename } from "../lib/exportService";
 import { PRINT_BRAND_HEADER_DATA_URI, PRINT_WATERMARK_DATA_URI } from "../lib/printBrand";
@@ -668,7 +668,7 @@ const toEditForm = (patient: Patient): PatientEditForm => {
 };
 
 function formatCurrency(amount?: number) {
-  return new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(amount || 0);
+  return new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", ...inrDigits(amount) }).format(amount || 0);
 }
 
 function PatientDetail({

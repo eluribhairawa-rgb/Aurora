@@ -283,3 +283,19 @@ export const preventNonNumericDiscountKeys = (e: React.KeyboardEvent<HTMLInputEl
     e.preventDefault();
   }
 };
+
+/** Rupee fraction digits: whole amounts show none (₹1,000), amounts with paise show
+ * exactly two (₹16.80). Never rounds paise away. */
+export function inrDigits(amount: unknown): { minimumFractionDigits: number; maximumFractionDigits: number } {
+  const value = Math.round((Number(amount) || 0) * 100) / 100;
+  const digits = Number.isInteger(value) ? 0 : 2;
+  return { minimumFractionDigits: digits, maximumFractionDigits: digits };
+}
+
+/** An amount as an en-IN number string without the ₹ sign, keeping paise: 16.8 -> "16.80". */
+export function inr(amount: unknown): string {
+  if (amount === null || amount === undefined || amount === "") return "0";
+  const n = typeof amount === "number" ? amount : Number(amount);
+  if (Number.isNaN(n)) return String(amount);
+  return n.toLocaleString("en-IN", inrDigits(n));
+}

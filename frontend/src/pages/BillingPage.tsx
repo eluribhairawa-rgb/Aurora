@@ -4,7 +4,7 @@ import type { Dispatch, FormEvent, SetStateAction } from "react";
 import StatCard from "../components/StatCard";
 import { Button, Input, Label, Select, Table, TableCell, TableHead, TableRow } from "../components/ui";
 import { apiFetch, reportError } from "../lib/api";
-import { formatDateTime } from "../lib/format";
+import { formatDateTime, inrDigits } from "../lib/format";
 import { openRazorpayCheckout } from "../lib/razorpay";
 import { fullPatientName, lookupPatientByUhid, normalizeUhidLookup } from "../lib/patientLookup";
 import type { Notice } from "../types";
@@ -219,7 +219,7 @@ const BILLING_VIEW_CONFIG: Record<BillingView, { title: string; subtitle: string
 };
 
 function formatCurrency(amount?: number) {
-  return new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(amount || 0);
+  return new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", ...inrDigits(amount) }).format(amount || 0);
 }
 
 function toDateInputValue(date: Date) {

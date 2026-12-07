@@ -3,7 +3,7 @@ import type { Dispatch, FormEvent, SetStateAction } from "react";
 import StatCard from "../components/StatCard";
 import { Button, Input, Label, Select, Table, TableCell, TableHead, TableRow } from "../components/ui";
 import { apiFetch, reportError } from "../lib/api";
-import { formatDate } from "../lib/format";
+import { formatDate, inrDigits } from "../lib/format";
 import type { Notice } from "../types";
 
 export type AccountsView = "overview" | "ledger" | "vendor-payments" | "doctor-payouts";
@@ -166,7 +166,7 @@ const ACCOUNTS_VIEW_CONFIG: Record<AccountsView, { title: string; subtitle: stri
 };
 
 function formatCurrency(amount?: number) {
-  return new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(amount || 0);
+  return new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", ...inrDigits(amount) }).format(amount || 0);
 }
 
 export default function AccountsPage({ setNotice, view = "ledger" }: Props) {

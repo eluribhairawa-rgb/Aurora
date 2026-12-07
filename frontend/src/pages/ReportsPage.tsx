@@ -3,7 +3,7 @@ import type { Dispatch, SetStateAction } from "react";
 import StatCard from "../components/StatCard";
 import { Input, Label, Modal, Table, TableCell, TableHead, TableRow } from "../components/ui";
 import { apiFetch, reportError } from "../lib/api";
-import { formatDateTime } from "../lib/format";
+import { formatDateTime, inrDigits } from "../lib/format";
 import type { Notice, ReportsOverview } from "../types";
 
 type Props = {
@@ -11,7 +11,7 @@ type Props = {
 };
 
 function formatCurrency(amount?: number) {
-  return new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(amount || 0);
+  return new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", ...inrDigits(amount) }).format(amount || 0);
 }
 
 type DoctorPayout = {

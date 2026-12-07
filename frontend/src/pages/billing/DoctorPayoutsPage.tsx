@@ -1,3 +1,4 @@
+import { inrDigits } from "../../lib/format";
 import React, { useEffect, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { apiFetch, reportError } from "../../lib/api";
@@ -13,10 +14,7 @@ type Props = {
 };
 
 const fmt = (n: number) =>
-  Number(n || 0).toLocaleString("en-IN", {
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 0,
-  });
+  Number(n || 0).toLocaleString("en-IN", inrDigits(n));
 
 export default function DoctorPayoutsPage({ setNotice, onNavigate }: Props) {
   const [periodMonth, setPeriodMonth] = useState(() => new Date().toISOString().slice(0, 7));

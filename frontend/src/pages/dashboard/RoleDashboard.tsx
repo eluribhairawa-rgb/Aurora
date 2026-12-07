@@ -1,3 +1,4 @@
+import { inrDigits } from "../../lib/format";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "../../components/ui";
@@ -165,11 +166,11 @@ const QUICK_ACTIONS: Record<Persona, { label: string; icon: string; page: string
 };
 
 function formatCurrency(amount?: number) {
-  return new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(amount || 0);
+  return new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", ...inrDigits(amount) }).format(amount || 0);
 }
 
 function formatNumber(amount?: number) {
-  return new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 }).format(amount || 0);
+  return new Intl.NumberFormat("en-IN", { ...inrDigits(amount) }).format(amount || 0);
 }
 
 function formatKpiValue(k: RoleKpi): string {

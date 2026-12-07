@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { apiFetch, reportError } from "../../lib/api";
-import { filterDecimal, preventNonNumericDiscountKeys } from "../../lib/format";
+import { filterDecimal, preventNonNumericDiscountKeys, inrDigits } from "../../lib/format";
 import type { Notice } from "../../types";
 import { Button, Modal } from "../../components/ui";
 import { printViaIframe } from "../../lib/printViaIframe";
@@ -20,10 +20,7 @@ type Props = {
 };
 
 const fmt = (n: number) =>
-  Number(n || 0).toLocaleString("en-IN", {
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 0,
-  });
+  Number(n || 0).toLocaleString("en-IN", inrDigits(n));
 
 const formatDateTime = (dtStr?: string) => {
   if (!dtStr) return "-";

@@ -3,7 +3,7 @@ import type { Dispatch, FormEvent, SetStateAction } from "react";
 import StatCard from "../components/StatCard";
 import { Button, Input, Select, Table, TableCell, TableHead, TableRow, Tabs, TabsContent, TabsTrigger } from "../components/ui";
 import { apiFetch, reportError } from "../lib/api";
-import { formatDate } from "../lib/format";
+import { formatDate, inrDigits } from "../lib/format";
 import type { Notice } from "../types";
 
 type Props = {
@@ -139,7 +139,7 @@ const DEFAULT_HRMS_FILTERS: HrmsFilters = {
 };
 
 function formatCurrency(amount?: number) {
-  return new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(amount || 0);
+  return new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", ...inrDigits(amount) }).format(amount || 0);
 }
 
 export default function HrmsPage({ setNotice }: Props) {

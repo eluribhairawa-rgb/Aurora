@@ -1,3 +1,4 @@
+import { inrDigits } from "../../lib/format";
 import React, { useEffect, useState, useTransition } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { apiFetch, reportError } from "../../lib/api";
@@ -31,10 +32,7 @@ type Props = {
 };
 
 const fmt = (n: number) =>
-  Number(n || 0).toLocaleString("en-IN", {
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 0,
-  });
+  Number(n || 0).toLocaleString("en-IN", inrDigits(n));
 
 export default function BillingOverviewPage({ setNotice, onNavigate }: Props) {
   // Local (IST) date: toISOString() is UTC and showed yesterday before 5:30 AM.

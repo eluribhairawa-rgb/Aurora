@@ -479,8 +479,9 @@ def _receptionist(db: Session, user: dict, day: str, perms: set) -> dict:
 def _pharmacist(db: Session, user: dict, day: str, perms: set) -> dict:
     p = {"day": day}
     summary = lq.get_pharmacy_summary(db)
-    day_sales = _rows(db, """
-        SELECT COALESCE(SUM(amount), 0) AS amount, COUNT(*) AS cnt FROM pharmacy_sales WHERE DATE(sold_at) = DATE(:day)
+    day_sales = _rows(db, f"""
+        SELECT COALESCE(SUM({lq.PHARMACY_LINE_GROSS_SQL}), 0) AS amount, COUNT(*) AS cnt
+        FROM {lq.PHARMACY_SALES_FROM_SQL} WHERE DATE(ps.sold_at) = DATE(:day)
     """, p)[0]
     by_type = _rows(db, """
         SELECT CASE

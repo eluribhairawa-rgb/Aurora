@@ -8090,6 +8090,16 @@ def list_pharmacy_incoming_prescriptions(db, status=None):
 
 
 
+# What a pharmacy sale line was actually billed at: its share of the invoice total, so GST
+# (and any invoice discount) is included and the lines of a bill add up to the invoice.
+# Lines without an invoice (or with no subtotal recorded) count at their own amount.
+PHARMACY_LINE_GROSS_SQL = (
+    "CASE WHEN inv.id IS NOT NULL AND COALESCE(inv.subtotal, 0) > 0 "
+    "THEN ps.amount * inv.total_amount / inv.subtotal ELSE ps.amount END"
+)
+PHARMACY_SALES_FROM_SQL = "pharmacy_sales ps LEFT JOIN invoices inv ON inv.id = ps.invoice_id"
+
+
 def get_pharmacy_summary(db):
     with get_connection(db) as conn:
         cursor = conn.cursor()
@@ -8116,27 +8126,27 @@ def get_pharmacy_summary(db):
         out_of_stock = cursor.fetchone()["value"]
         cursor.execute("SELECT COUNT(*) AS value FROM pharmacy_inventory WHERE qty_damaged > 0")
         damaged = cursor.fetchone()["value"]
-        cursor.execute("SELECT COALESCE(SUM(amount), 0) AS value FROM pharmacy_sales WHERE DATE(sold_at) = CURRENT_DATE")
+        cursor.execute(f"SELECT COALESCE(SUM({PHARMACY_LINE_GROSS_SQL}), 0) AS value FROM {PHARMACY_SALES_FROM_SQL} WHERE DATE(ps.sold_at) = CURRENT_DATE")
         sales_today = float(cursor.fetchone()["value"] or 0)
-        cursor.execute("SELECT COALESCE(SUM(amount), 0) AS value FROM pharmacy_sales WHERE DATE(sold_at) = CURRENT_DATE - INTERVAL '1 day'")
+        cursor.execute(f"SELECT COALESCE(SUM({PHARMACY_LINE_GROSS_SQL}), 0) AS value FROM {PHARMACY_SALES_FROM_SQL} WHERE DATE(ps.sold_at) = CURRENT_DATE - INTERVAL '1 day'")
         sales_yesterday = float(cursor.fetchone()["value"] or 0)
-        cursor.execute("SELECT COALESCE(SUM(amount), 0) AS value FROM pharmacy_sales")
+        cursor.execute(f"SELECT COALESCE(SUM({PHARMACY_LINE_GROSS_SQL}), 0) AS value FROM {PHARMACY_SALES_FROM_SQL}")
         sales_total = float(cursor.fetchone()["value"] or 0)
 
         # OPD Sales today & count
-        cursor.execute("SELECT COALESCE(SUM(amount), 0) AS val, COUNT(*) AS cnt FROM pharmacy_sales WHERE DATE(sold_at) = CURRENT_DATE AND (billing_type IN ('OPD_IMMEDIATE', 'CASH_OPD') OR billing_type IS NULL)")
+        cursor.execute(f"SELECT COALESCE(SUM({PHARMACY_LINE_GROSS_SQL}), 0) AS val, COUNT(*) AS cnt FROM {PHARMACY_SALES_FROM_SQL} WHERE DATE(ps.sold_at) = CURRENT_DATE AND (ps.billing_type IN ('OPD_IMMEDIATE', 'CASH_OPD') OR ps.billing_type IS NULL)")
         opd_row = cursor.fetchone()
         opd_sales_today = float(opd_row["val"] or 0)
         opd_prescriptions_count = int(opd_row["cnt"] or 0)
 
         # IPD Consumption today & count
-        cursor.execute("SELECT COALESCE(SUM(amount), 0) AS val, COUNT(*) AS cnt FROM pharmacy_sales WHERE DATE(sold_at) = CURRENT_DATE AND billing_type = 'IPD_RUNNING'")
+        cursor.execute(f"SELECT COALESCE(SUM({PHARMACY_LINE_GROSS_SQL}), 0) AS val, COUNT(*) AS cnt FROM {PHARMACY_SALES_FROM_SQL} WHERE DATE(ps.sold_at) = CURRENT_DATE AND ps.billing_type = 'IPD_RUNNING'")
         ipd_row = cursor.fetchone()
         ipd_consumption_today = float(ipd_row["val"] or 0)
         ipd_indents_count = int(ipd_row["cnt"] or 0)
 
         # Emergency Sales today & count
-        cursor.execute("SELECT COALESCE(SUM(amount), 0) AS val, COUNT(*) AS cnt FROM pharmacy_sales WHERE DATE(sold_at) = CURRENT_DATE AND (billing_type IN ('EMERGENCY', 'EMERGENCY_IMMEDIATE', 'EMERGENCY_ACCOUNT') OR UPPER(COALESCE(payment_mode, '')) = 'EMERGENCY')")
+        cursor.execute(f"SELECT COALESCE(SUM({PHARMACY_LINE_GROSS_SQL}), 0) AS val, COUNT(*) AS cnt FROM {PHARMACY_SALES_FROM_SQL} WHERE DATE(ps.sold_at) = CURRENT_DATE AND (ps.billing_type IN ('EMERGENCY', 'EMERGENCY_IMMEDIATE', 'EMERGENCY_ACCOUNT') OR UPPER(COALESCE(ps.payment_mode, '')) = 'EMERGENCY')")
         em_row = cursor.fetchone()
         emergency_sales_today = float(em_row["val"] or 0)
         emergency_count = int(em_row["cnt"] or 0)

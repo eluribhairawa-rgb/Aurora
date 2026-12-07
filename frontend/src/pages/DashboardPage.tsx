@@ -1,3 +1,4 @@
+import { inrDigits } from "../lib/format";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { brandTitle, escapeBrandText } from "../lib/branding";
 import type { Dispatch, SetStateAction } from "react";
@@ -87,7 +88,7 @@ export default function DashboardPage(props: Props) {
 
 
 function formatCurrency(amount?: number) {
-  return new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(amount || 0);
+  return new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", ...inrDigits(amount) }).format(amount || 0);
 }
 
 function formatAmount(amount?: number) {
@@ -97,7 +98,7 @@ function formatAmount(amount?: number) {
 }
 
 function formatNumber(amount?: number) {
-  return new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 }).format(amount || 0);
+  return new Intl.NumberFormat("en-IN", { ...inrDigits(amount) }).format(amount || 0);
 }
 
 
