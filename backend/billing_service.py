@@ -2013,28 +2013,33 @@ def get_billing_worklist(db: Session, tab: str = "pending_payments", department:
             "admission_date": str(r["admission_date"])[:16] if r["admission_date"] else None,
         } for r in discharge_rows]
 
-        # 3. Recent Receipts
+        # 3. Recent Receipts: every payment taken on any invoice (OP desk, Lab & Diagnostics
+        # billing, pharmacy counter, IP and multi-bill collections), newest first.
         cursor.execute(
             """
-            SELECT fr.id, fr.receipt_no, fr.receipt_type, fr.total_amount, fr.created_at, fr.patient_id,
-                   TRIM(COALESCE(p.name, '') || ' ' || COALESCE(p.last_name, '')) as patient_name,
-                   (SELECT rpl.payment_mode FROM receipt_payment_lines rpl WHERE rpl.receipt_id = fr.id LIMIT 1) as payment_mode
-            FROM financial_receipts fr
-            LEFT JOIN patients p ON p.patient_id = fr.patient_id
-            ORDER BY fr.created_at DESC LIMIT 25
+            SELECT ip.id, ip.amount, ip.payment_mode, ip.created_at,
+                   COALESCE(NULLIF(ip.receipt_no, ''), fr.receipt_no, 'PMT-' || ip.id) AS receipt_no,
+                   i.patient_id, i.module, i.invoice_no,
+                   TRIM(COALESCE(p.name, '') || ' ' || COALESCE(p.last_name, '')) AS patient_name
+            FROM invoice_payments ip
+            JOIN invoices i ON i.id = ip.invoice_id
+            LEFT JOIN financial_receipts fr ON fr.id = ip.canonical_receipt_id
+            LEFT JOIN patients p ON p.patient_id = i.patient_id
+            ORDER BY ip.created_at DESC, ip.id DESC LIMIT 25
             """
         )
         rcp_rows = cursor.fetchall()
         recent_receipts = [{
             "id": r["id"],
             "receipt_no": r["receipt_no"],
-            "time": datetime.fromisoformat(str(r["created_at"]).replace("Z", "")).strftime("%I:%M %p") if r["created_at"] else "-",
+            "time": r["created_at"].strftime("%I:%M %p") if hasattr(r["created_at"], "strftime")
+                    else (datetime.fromisoformat(str(r["created_at"]).replace("Z", "")).strftime("%I:%M %p") if r["created_at"] else "-"),
             "date": str(r["created_at"])[:10] if r["created_at"] else "-",
             "mode": (r["payment_mode"] or "Cash").upper(),
-            "amount": float(to_decimal(r["total_amount"])),
+            "amount": float(to_decimal(r["amount"])),
             "patient_id": r["patient_id"],
-            "patient_name": r["patient_name"] or r["patient_id"],
-            "type": r["receipt_type"],
+            "patient_name": r["patient_name"] or r["patient_id"] or "Walk-in",
+            "type": f"{r['module'] or 'Bill'} ({r['invoice_no'] or 'Payment'})",
         } for r in rcp_rows]
 
         return {
@@ -2285,21 +2290,37 @@ def get_reports_day_close_data(db: Session, target_date: str = None, cashier: st
         ]
 
         # Receipt Register
+        # Every payment taken on the day: invoice payments from any desk (OP, lab billing,
+        # pharmacy, IP, multi-bill collections) plus advance deposits, which have no invoice.
         cursor.execute(
             """
-            SELECT fr.id, fr.receipt_no, fr.created_at, fr.total_amount, fr.patient_id,
-                   TRIM(COALESCE(p.name, '') || ' ' || COALESCE(p.last_name, '')) as patient_name,
-                   (SELECT rpl.payment_mode FROM receipt_payment_lines rpl WHERE rpl.receipt_id = fr.id LIMIT 1) as payment_mode
-            FROM financial_receipts fr
-            LEFT JOIN patients p ON p.patient_id = fr.patient_id
-            WHERE DATE(timezone('Asia/Kolkata', CAST(fr.created_at AS timestamptz))) = DATE(?)
-            ORDER BY fr.created_at DESC LIMIT 50
+            SELECT * FROM (
+                SELECT ip.id, COALESCE(NULLIF(ip.receipt_no, ''), fr.receipt_no, 'PMT-' || ip.id) AS receipt_no,
+                       ip.created_at, ip.amount AS total_amount, i.patient_id,
+                       TRIM(COALESCE(p.name, '') || ' ' || COALESCE(p.last_name, '')) AS patient_name,
+                       ip.payment_mode
+                FROM invoice_payments ip
+                JOIN invoices i ON i.id = ip.invoice_id
+                LEFT JOIN financial_receipts fr ON fr.id = ip.canonical_receipt_id
+                LEFT JOIN patients p ON p.patient_id = i.patient_id
+                WHERE DATE(timezone('Asia/Kolkata', CAST(ip.created_at AS timestamptz))) = DATE(?) AND ip.amount > 0
+                UNION ALL
+                SELECT fr.id, fr.receipt_no, fr.created_at, fr.total_amount, fr.patient_id,
+                       TRIM(COALESCE(p.name, '') || ' ' || COALESCE(p.last_name, '')) AS patient_name,
+                       (SELECT rpl.payment_mode FROM receipt_payment_lines rpl WHERE rpl.receipt_id = fr.id LIMIT 1) AS payment_mode
+                FROM financial_receipts fr
+                LEFT JOIN patients p ON p.patient_id = fr.patient_id
+                WHERE fr.receipt_type = 'advance' AND COALESCE(fr.is_reversed, FALSE) = FALSE
+                  AND DATE(timezone('Asia/Kolkata', CAST(fr.created_at AS timestamptz))) = DATE(?)
+            ) reg
+            ORDER BY created_at DESC LIMIT 100
             """,
-            (target_date,)
+            (target_date, target_date)
         )
         receipt_register = []
         for r in cursor.fetchall():
-            time_str = datetime.fromisoformat(str(r["created_at"]).replace("Z", "")).strftime("%I:%M %p") if r["created_at"] else "-"
+            time_str = (r["created_at"].strftime("%I:%M %p") if hasattr(r["created_at"], "strftime")
+                        else datetime.fromisoformat(str(r["created_at"]).replace("Z", "")).strftime("%I:%M %p")) if r["created_at"] else "-"
             receipt_register.append({
                 "receipt_no": r["receipt_no"],
                 "patient_id": r["patient_id"],
