@@ -10,6 +10,9 @@ import { printViaIframe } from "../../lib/printViaIframe";
 import { fetchAndPrintCreditNote } from "../../lib/creditNote";
 import { buildPrintDocumentHtml } from "../../lib/printTemplates";
 
+/** Money to the paise (never to whole rupees). */
+const roundPaise = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
+
 type Props = {
   setNotice: Dispatch<SetStateAction<Notice | null>>;
   onNavigate: (pageId: string) => void;
@@ -390,7 +393,7 @@ export default function PharmacyOverview({ setNotice, onNavigate }: Props) {
       secondaryLabel: "COUNTER BILLS",
       secondaryValue: `${s?.opd_prescriptions_count || 0} Bills`,
       countLabel: "AVG BILL VALUE",
-      countValue: s?.opd_prescriptions_count ? Math.round((s.opd_sales_today || 0) / s.opd_prescriptions_count) : 0,
+      countValue: s?.opd_prescriptions_count ? roundPaise((s.opd_sales_today || 0) / s.opd_prescriptions_count) : 0,
       rows: [
         { channel: "Prescription Counter Dispense", details: "Direct outpatient retail billings", amount: s?.opd_sales_today || 0 },
         { channel: "Returns & Credit Adjustments", details: `${s?.today_activity?.returns || 0} returned medicine credits`, amount: 0 },
@@ -409,9 +412,9 @@ export default function PharmacyOverview({ setNotice, onNavigate }: Props) {
       countLabel: "PENDING INDENTS",
       countValue: s?.pending_ward_indents || 0,
       rows: [
-        { channel: "General Ward Inpatient Issues", details: "Billed directly to bed folios", amount: Math.round((s?.ipd_consumption_today || 0) * 0.5) },
-        { channel: "ICU / Critical Care Medications", details: "STAT and IV infusion drugs", amount: Math.round((s?.ipd_consumption_today || 0) * 0.35) },
-        { channel: "Single Deluxe Room Issues", details: "Direct room delivery", amount: Math.round((s?.ipd_consumption_today || 0) * 0.15) },
+        { channel: "General Ward Inpatient Issues", details: "Billed directly to bed folios", amount: roundPaise((s?.ipd_consumption_today || 0) * 0.5) },
+        { channel: "ICU / Critical Care Medications", details: "STAT and IV infusion drugs", amount: roundPaise((s?.ipd_consumption_today || 0) * 0.35) },
+        { channel: "Single Deluxe Room Issues", details: "Direct room delivery", amount: roundPaise((s?.ipd_consumption_today || 0) * 0.15) },
       ],
     });
   };
@@ -427,8 +430,8 @@ export default function PharmacyOverview({ setNotice, onNavigate }: Props) {
       countLabel: "URGENT DRUGS",
       countValue: s?.emergency_count || 0,
       rows: [
-        { channel: "STAT Resuscitation Drugs", details: "Life-saving emergency injections & IV fluids", amount: Math.round((s?.emergency_sales_today || 0) * 0.7) },
-        { channel: "Casualty Counter Issues", details: "Emergency room dressings and analgesics", amount: Math.round((s?.emergency_sales_today || 0) * 0.3) },
+        { channel: "STAT Resuscitation Drugs", details: "Life-saving emergency injections & IV fluids", amount: roundPaise((s?.emergency_sales_today || 0) * 0.7) },
+        { channel: "Casualty Counter Issues", details: "Emergency room dressings and analgesics", amount: roundPaise((s?.emergency_sales_today || 0) * 0.3) },
       ],
     });
   };
@@ -463,17 +466,17 @@ export default function PharmacyOverview({ setNotice, onNavigate }: Props) {
       const todayRow = trend[trend.length - 1];
       return [{
         label: "Today",
-        op: Math.round(todayRow?.op_amount ?? summary?.opd_sales_today ?? 0),
-        ip: Math.round(todayRow?.ip_amount ?? summary?.ipd_consumption_today ?? 0),
-        er: Math.round(todayRow?.er_amount ?? summary?.emergency_sales_today ?? 0),
+        op: roundPaise(todayRow?.op_amount ?? summary?.opd_sales_today ?? 0),
+        ip: roundPaise(todayRow?.ip_amount ?? summary?.ipd_consumption_today ?? 0),
+        er: roundPaise(todayRow?.er_amount ?? summary?.emergency_sales_today ?? 0),
       }];
     }
     if (chartPeriod === "7d") {
       return trend.slice(-7).map((row) => ({
         label: dayLabel(row.date),
-        op: Math.round(row.op_amount),
-        ip: Math.round(row.ip_amount),
-        er: Math.round(row.er_amount),
+        op: roundPaise(row.op_amount),
+        ip: roundPaise(row.ip_amount),
+        er: roundPaise(row.er_amount),
       }));
     }
     // 30d -- grouped into real weekly buckets from the same daily rows
@@ -484,9 +487,9 @@ export default function PharmacyOverview({ setNotice, onNavigate }: Props) {
       if (!chunk.length) continue;
       weeks.push({
         label: `${dateLabel(chunk[0].date)}–${dateLabel(chunk[chunk.length - 1].date)}`,
-        op: Math.round(chunk.reduce((s, r) => s + r.op_amount, 0)),
-        ip: Math.round(chunk.reduce((s, r) => s + r.ip_amount, 0)),
-        er: Math.round(chunk.reduce((s, r) => s + r.er_amount, 0)),
+        op: roundPaise(chunk.reduce((s, r) => s + r.op_amount, 0)),
+        ip: roundPaise(chunk.reduce((s, r) => s + r.ip_amount, 0)),
+        er: roundPaise(chunk.reduce((s, r) => s + r.er_amount, 0)),
       });
     }
     return weeks;
@@ -1135,9 +1138,9 @@ export default function PharmacyOverview({ setNotice, onNavigate }: Props) {
                       background: "#e2e8f0",
                     }}
                   >
-                    <div style={{ height: `${opPct}%`, background: "#1B3B5A" }} title={`OP: ₹${b.op}`} />
-                    <div style={{ height: `${ipPct}%`, background: "#0284c7" }} title={`IPD: ₹${b.ip}`} />
-                    <div style={{ height: `${erPct}%`, background: "#dc2626" }} title={`Emergency: ₹${b.er}`} />
+                    <div style={{ height: `${opPct}%`, background: "#1B3B5A" }} title={`OP: ₹${inr(b.op)}`} />
+                    <div style={{ height: `${ipPct}%`, background: "#0284c7" }} title={`IPD: ₹${inr(b.ip)}`} />
+                    <div style={{ height: `${erPct}%`, background: "#dc2626" }} title={`Emergency: ₹${inr(b.er)}`} />
                   </div>
                   <div style={{ fontSize: "11px", color: "#64748b", marginTop: "6px", fontWeight: 500 }}>
                     {b.label}
