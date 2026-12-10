@@ -22,17 +22,10 @@ FRONTEND_DIST = os.path.join(PROJECT_ROOT, "frontend", "dist")
 app = FastAPI(title="HospAI API", docs_url=None, redoc_url=None, openapi_url=None)
 
 # ------------------------------------------------------------------ CORS --
-default_allowed_origins = {
-    "https://app.hospai.ai", "https://staging-app.hospai.ai",
-    "http://localhost:5173", "http://127.0.0.1:5173",
-}
-env_allowed_origins = {o.strip() for o in (os.getenv("CORS_ALLOWED_ORIGINS", "") or "").split(",") if o.strip()}
-ALLOWED_ORIGINS = default_allowed_origins | env_allowed_origins
-ALLOWED_ORIGIN_REGEX = (
-    r"^(https://([a-z0-9-]+\.)*hospai\.ai"
-    r"|https?://(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+|172\.(1[6-9]|2\d|3[0-1])\.\d+\.\d+)(:\d+)?"
-    r")$"
-)
+# Origins come only from the environment. Unset/blank = no cross-origin access
+# (the browser reaches the API through the frontend proxy, i.e. same origin).
+ALLOWED_ORIGINS = [o.strip() for o in (os.getenv("CORS_ALLOWED_ORIGINS", "") or "").split(",") if o.strip()]
+ALLOWED_ORIGIN_REGEX = (os.getenv("CORS_ALLOWED_ORIGIN_REGEX", "") or "").strip() or None
 
 app.add_middleware(
     CORSMiddleware,

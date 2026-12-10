@@ -338,16 +338,18 @@ export async function generateClientPdf(
               ? Math.round(customPt * 1.333)
               : (maxLineLen <= 20 ? 24 : maxLineLen <= 32 ? 20 : maxLineLen <= 48 ? 17 : maxLineLen <= 65 ? 15 : 13);
             const titleContent = lines.length > 1
-              ? lines.map((l, idx) => `<div style="font-size: ${idx === 0 ? fontPx : Math.max(fontPx - 4, 12)}px; font-weight: ${idx === 0 ? 800 : 600}; color: ${idx === 0 ? "#000" : "#334155"}; text-transform: uppercase; line-height: 1.25;">${escapeBrandText(l)}</div>`).join("")
+              ? lines.map((l, idx) => `<div style="font-size: ${idx === 0 ? fontPx : Math.max(fontPx - 4, 12)}px; font-weight: 800; color: #000; text-transform: uppercase; line-height: 1.25;">${escapeBrandText(l)}</div>`).join("")
               : `<div style="font-size: ${fontPx}px; font-weight: 800; color: #000; text-transform: uppercase; line-height: 1.25;">${escapeBrandText(titleText)}</div>`;
-            const titleContainer = `<div style="flex: 1; text-align: center; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;">${titleContent}</div>`;
+            const px = (mm: number) => Math.round(mm * 3.7795 * 1.6);
+            const titleAlign = b.title_alignment || "center";
+            const titleFlexAlign = titleAlign === "left" ? "flex-start" : titleAlign === "right" ? "flex-end" : "center";
+            const titleContainer = `<div style="flex: 1; min-width: 0; width: 100%; text-align: ${titleAlign}; display: flex; flex-direction: column; align-items: ${titleFlexAlign}; justify-content: center; gap: 4px; position: relative; left: ${px(b.title_offset_x_mm ?? 0)}px; top: ${px(b.title_offset_y_mm ?? 0)}px;">${titleContent}</div>`;
 
             if (!b.logo?.data_uri) {
-              return `<div style="text-align: center; width: 100%; padding: 6px 0;">${titleContent}</div>`;
+              return `<div style="text-align: ${titleAlign}; width: 100%; padding: 6px 0; position: relative; left: ${px(b.title_offset_x_mm ?? 0)}px; top: ${px(b.title_offset_y_mm ?? 0)}px;">${titleContent}</div>`;
             }
 
             const [w, h] = fitMm(b.logo.width_px, b.logo.height_px, b.logo_box_mm[0], b.logo_box_mm[1], b.auto_fit_scaling);
-            const px = (mm: number) => Math.round(mm * 3.7795 * 1.6);
             const safeOffsetY = Math.max(b.logo_offset_y_mm ?? 0, -2.5);
             const logoImg = `<img src="${b.logo.data_uri}" style="width: ${px(w)}px; height: ${px(h)}px; object-fit: contain; position: relative; left: ${px(b.logo_offset_x_mm ?? 0)}px; top: ${px(safeOffsetY)}px;" alt="${escapeBrandText(titleText || "Logo")}" />`;
 
@@ -365,7 +367,7 @@ export async function generateClientPdf(
 
             if (b.logo_alignment === "right") {
               return `<div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0;">
-                <div style="width: ${px(w)}px; flex-shrink: 0; visibility: hidden;"></div>
+                ${titleAlign === "center" ? `<div style="width: ${px(w)}px; flex-shrink: 0; visibility: hidden;"></div>` : ""}
                 ${titleContainer}
                 <div style="width: ${px(w)}px; flex-shrink: 0; display: flex; justify-content: flex-end;">${logoImg}</div>
               </div>`;
@@ -374,7 +376,7 @@ export async function generateClientPdf(
             return `<div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0;">
               <div style="width: ${px(w)}px; flex-shrink: 0; display: flex; justify-content: flex-start;">${logoImg}</div>
               ${titleContainer}
-              <div style="width: ${px(w)}px; flex-shrink: 0; visibility: hidden;"></div>
+              ${titleAlign === "center" ? `<div style="width: ${px(w)}px; flex-shrink: 0; visibility: hidden;"></div>` : ""}
             </div>`;
           })()}
         </div>

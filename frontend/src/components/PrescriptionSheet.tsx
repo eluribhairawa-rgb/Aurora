@@ -42,9 +42,26 @@ export default function PrescriptionSheet(opts: PrescriptionSheetProps) {
           const rxFontSize = tLen > 45 ? "15px" : tLen > 32 ? "18px" : tLen > 22 ? "21px" : "24px";
           const hasLogo = !!docBrand?.logo?.data_uri;
           const align = docBrand?.logo_alignment || "left";
+          const titleAlign = titleText ? (docBrand?.title_alignment || "center") : (hasLogo ? "left" : "center");
+          const titleFlexAlign = titleAlign === "left" ? "flex-start" : titleAlign === "right" ? "flex-end" : "center";
+          const previewFontSize = hasLogo && align !== "center"
+            ? (tLen > 45 ? "11px" : tLen > 32 ? "12.5px" : tLen > 22 ? "14px" : "16px")
+            : rxFontSize;
           const titleCol = (
-            <div className="rx-sheet-title-col" style={{ flex: 1, minWidth: 0, textAlign: hasLogo && !titleText ? "left" : "center", alignItems: "center" }}>
-              <div className="rx-sheet-brand-name" style={{ fontSize: rxFontSize, wordBreak: "break-word", whiteSpace: "pre-line" }}>
+            <div
+              className="rx-sheet-title-col"
+              style={{
+                flex: 1,
+                minWidth: 0,
+                width: align === "center" ? "100%" : undefined,
+                textAlign: titleAlign,
+                alignItems: titleFlexAlign,
+                position: "relative",
+                left: titleText ? `${docBrand?.title_offset_x_mm ?? 0}mm` : undefined,
+                top: titleText ? `${docBrand?.title_offset_y_mm ?? 0}mm` : undefined,
+              }}
+            >
+              <div className="rx-sheet-brand-name" style={{ fontSize: previewFontSize, fontWeight: 800, color: "#000", overflowWrap: "break-word", whiteSpace: "pre-line", maxWidth: "100%", lineHeight: 1.25 }}>
                 {titleText ? titleText : <>Hosp<span className="brand-red">AI</span></>}
               </div>
               {!titleText && <div className="rx-sheet-brand-sub">MULTISPECIALITY HOSPITAL & RESEARCH CENTRE</div>}
@@ -68,9 +85,9 @@ export default function PrescriptionSheet(opts: PrescriptionSheetProps) {
               style={{ display: "block", width: `${lw}mm`, height: `${lh}mm`, maxWidth: "100%", objectFit: "contain", position: "relative", left: `${docBrand!.logo_offset_x_mm ?? 0}mm`, top: `${safeOffsetY}mm` }}
             />
           );
-          const slot = (justify: string, visible: boolean) => (
-            <div style={{ flexShrink: 0, width: `${lw}mm`, display: "flex", alignItems: "center", justifyContent: justify, overflow: "visible", visibility: visible ? "visible" : "hidden" }}>
-              {visible ? logoImg : null}
+          const slot = (justify: string) => (
+            <div style={{ flex: "0 1 auto", maxWidth: "38%", width: `${lw}mm`, display: "flex", alignItems: "center", justifyContent: justify, overflow: "visible" }}>
+              {logoImg}
             </div>
           );
           const wrap: React.CSSProperties = { width: "100%", display: "flex", alignItems: "center", gap: "3mm", padding: "2.5mm 0", overflow: "visible" };
@@ -82,9 +99,9 @@ export default function PrescriptionSheet(opts: PrescriptionSheetProps) {
             return <div style={{ ...wrap, flexDirection: "column", justifyContent: "center" }}>{logoImg}{titleCol}</div>;
           }
           if (align === "right") {
-            return <div style={{ ...wrap, justifyContent: "space-between" }}>{slot("flex-start", false)}{titleCol}{slot("flex-end", true)}</div>;
+            return <div style={{ ...wrap, justifyContent: "space-between" }}>{titleCol}{slot("flex-end")}</div>;
           }
-          return <div style={{ ...wrap, justifyContent: "space-between" }}>{slot("flex-start", true)}{titleCol}{slot("flex-end", false)}</div>;
+          return <div style={{ ...wrap, justifyContent: "space-between" }}>{slot("flex-start")}{titleCol}</div>;
         })()}
       </div>
 
@@ -267,7 +284,7 @@ export default function PrescriptionSheet(opts: PrescriptionSheetProps) {
       <div className="rx-sheet-signature-block">
         <div className="sig-name">{opts.doctorName}</div>
         <div className="sig-dept">{opts.department}</div>
-        <div className="sig-reg">Reg. No: TSMC-48291 • {docBrand?.hospital_title || "HospAI"} HMS</div>
+        <div className="sig-reg">{docBrand?.hospital_title || "HospAI"} HMS</div>
       </div>
 
       {/* Footer */}

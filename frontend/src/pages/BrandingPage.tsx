@@ -10,13 +10,17 @@ import type { Notice } from "../types";
 type Props = { setNotice: Dispatch<SetStateAction<Notice | null>> };
 type Alignment = "left" | "center" | "right";
 
-const PX_PER_MM = 3; // preview scale: 180mm content width -> 540px
+const PX_PER_MM = 96 / 25.4; // exact CSS px per mm so pt font sizes match mm logo boxes 1:1
+const PREVIEW_CONTENT_WIDTH = 180 * PX_PER_MM;
 const ACCEPT = ".png,.jpg,.jpeg,.svg,image/png,image/jpeg,image/svg+xml";
 
 export default function BrandingPage({ setNotice }: Props) {
   const [cfg, setCfg] = useState<BrandingConfig | null>(null);
   const [title, setTitle] = useState("");
   const [titleFontSize, setTitleFontSize] = useState("");
+  const [titleAlignment, setTitleAlignment] = useState<Alignment>("center");
+  const [titleOffsetX, setTitleOffsetX] = useState("0");
+  const [titleOffsetY, setTitleOffsetY] = useState("0");
   const [footerText, setFooterText] = useState("");
   const [alignment, setAlignment] = useState<Alignment>("left");
   const [offsetX, setOffsetX] = useState("0");
@@ -27,11 +31,18 @@ export default function BrandingPage({ setNotice }: Props) {
   const [error, setError] = useState("");
   const logoInput = useRef<HTMLInputElement>(null);
   const footerInput = useRef<HTMLInputElement>(null);
+  const previewSheetRef = useRef<HTMLDivElement>(null);
+  const previewContentRef = useRef<HTMLDivElement>(null);
+  const [previewScale, setPreviewScale] = useState(1);
+  const [previewHeight, setPreviewHeight] = useState<number | null>(null);
 
   const hydrate = useCallback((data: BrandingConfig) => {
     setCfg(data);
     setTitle(data.hospital_title || "");
     setTitleFontSize(data.title_font_size_pt != null ? String(data.title_font_size_pt) : "");
+    setTitleAlignment(data.title_alignment || "center");
+    setTitleOffsetX(String(data.title_offset_x_mm ?? 0));
+    setTitleOffsetY(String(data.title_offset_y_mm ?? 0));
     setFooterText(data.footer_text || "");
     setAlignment(data.logo_alignment || "left");
     setOffsetX(String(data.logo_offset_x_mm ?? 0));
@@ -91,6 +102,9 @@ export default function BrandingPage({ setNotice }: Props) {
         body: JSON.stringify({
           hospital_title: title,
           title_font_size_pt: customPt != null && !isNaN(customPt) ? customPt : null,
+          title_alignment: titleAlignment,
+          title_offset_x_mm: Number(titleOffsetX) || 0,
+          title_offset_y_mm: Number(titleOffsetY) || 0,
           footer_text: footerText,
           logo_alignment: alignment,
           logo_offset_x_mm: Number(offsetX) || 0,
@@ -117,7 +131,7 @@ export default function BrandingPage({ setNotice }: Props) {
       await apiFetch("/api/branding/footer", { method: "DELETE" });
       const data = await apiFetch<BrandingConfig>("/api/branding", {
         method: "PUT",
-        body: JSON.stringify({ hospital_title: "", title_font_size_pt: null, footer_text: "", logo_alignment: "left", logo_offset_x_mm: 0, logo_offset_y_mm: 0, auto_fit_scaling: true }),
+        body: JSON.stringify({ hospital_title: "", title_font_size_pt: null, title_alignment: "center", title_offset_x_mm: 0, title_offset_y_mm: 0, footer_text: "", logo_alignment: "left", logo_offset_x_mm: 0, logo_offset_y_mm: 0, auto_fit_scaling: true }),
       });
       hydrate(data);
       applyBranding(null);
@@ -139,6 +153,8 @@ export default function BrandingPage({ setNotice }: Props) {
   // ---- live preview (A4 content width, header + footer) ----
   const ox = Number(offsetX) || 0;
   const oy = Number(offsetY) || 0;
+  const tox = Number(titleOffsetX) || 0;
+  const toy = Number(titleOffsetY) || 0;
   const logoBox = cfg?.logo_box_mm || [70, 28];
   const footerBox = cfg?.footer_box_mm || [150, 9];
   const logoSrc = cfg?.logo ? `${baseUrl}${cfg.logo.url}` : "";
@@ -153,17 +169,31 @@ export default function BrandingPage({ setNotice }: Props) {
     ? customPt
     : (maxLineLen <= 20 ? 18 : maxLineLen <= 32 ? 15.5 : maxLineLen <= 48 ? 13.5 : maxLineLen <= 65 ? 11.5 : 10);
   const titleEl = titleLines.length ? (
-    <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 2, textAlign: "center" }}>
+    <div style={{
+      flex: 1,
+      minWidth: 0,
+      width: alignment === "center" ? "100%" : undefined,
+      display: "flex",
+      flexDirection: "column",
+      alignItems: titleAlignment === "left" ? "flex-start" : titleAlignment === "right" ? "flex-end" : "center",
+      justifyContent: "center",
+      gap: 2,
+      textAlign: titleAlignment,
+      position: "relative",
+      left: tox * PX_PER_MM,
+      top: toy * PX_PER_MM,
+    }}>
       {titleLines.map((line, idx) => (
         <div
           key={idx}
           style={{
-            font: `${idx === 0 ? 800 : 600} ${idx === 0 ? titleFontSizePt : Math.max(titleFontSizePt - 3, 9.5)}pt Arial, sans-serif`,
-            color: idx === 0 ? "#000" : "#334155",
+            font: `800 ${idx === 0 ? titleFontSizePt : Math.max(titleFontSizePt - 3, 9.5)}pt Arial, sans-serif`,
+            color: "#000",
             textTransform: "uppercase",
             lineHeight: 1.25,
             letterSpacing: "-0.2px",
-            wordBreak: "break-word",
+            overflowWrap: "break-word",
+            maxWidth: "100%",
           }}
         >
           {line}
@@ -174,6 +204,27 @@ export default function BrandingPage({ setNotice }: Props) {
   const logoEl = cfg?.logo ? (
     <img src={logoSrc} alt="Logo preview" style={{ width: lw * PX_PER_MM, height: lh * PX_PER_MM, objectFit: "contain", position: "relative", left: ox * PX_PER_MM, top: oy * PX_PER_MM, display: "block" }} />
   ) : null;
+
+  useEffect(() => {
+    const sheet = previewSheetRef.current;
+    const content = previewContentRef.current;
+    if (!sheet || !content) return;
+
+    const updateScale = () => {
+      const style = window.getComputedStyle(sheet);
+      const padX = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
+      const availableWidth = Math.max(0, sheet.clientWidth - padX);
+      const nextScale = availableWidth > 0 ? Math.min(1, availableWidth / PREVIEW_CONTENT_WIDTH) : 1;
+      setPreviewScale(nextScale);
+      setPreviewHeight(content.offsetHeight * nextScale);
+    };
+
+    updateScale();
+    const ro = new ResizeObserver(updateScale);
+    ro.observe(sheet);
+    ro.observe(content);
+    return () => ro.disconnect();
+  }, [cfg, title, titleFontSize, titleAlignment, titleOffsetX, titleOffsetY, footerText, alignment, offsetX, offsetY, autoFit]);
 
   if (!cfg) {
     return <div className="panel"><p className="muted">{error || "Loading branding settings…"}</p></div>;
@@ -250,6 +301,29 @@ export default function BrandingPage({ setNotice }: Props) {
                   </Button>
                 ))}
               </div>
+            </div>
+          </div>
+
+          <div style={{ marginTop: 14 }}>
+            <label className="muted" style={{ fontSize: 12, display: "block", marginBottom: 6 }}>Position</label>
+            <div className="branding-seg" role="group" aria-label="Hospital title position">
+              {([["left", "Left"], ["center", "Center"], ["right", "Right"]] as const).map(([v, label]) => (
+                <Button key={v} type="button" size="sm" variant={titleAlignment === v ? "primary" : "secondary"}
+                  aria-pressed={titleAlignment === v} onClick={() => setTitleAlignment(v)}>{label}</Button>
+              ))}
+            </div>
+          </div>
+          <div style={{ marginTop: 12 }}>
+            <div className="muted" style={{ fontSize: 12, marginBottom: 6 }}>Position fine-tuning</div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, maxWidth: 320 }}>
+              <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12 }}>
+                <span className="muted" style={{ whiteSpace: "nowrap" }}>X offset (mm)</span>
+                <Input type="number" step="0.5" min={-50} max={50} value={titleOffsetX} onChange={(e) => setTitleOffsetX(e.target.value)} />
+              </label>
+              <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12 }}>
+                <span className="muted" style={{ whiteSpace: "nowrap" }}>Y offset (mm)</span>
+                <Input type="number" step="0.5" min={-50} max={50} value={titleOffsetY} onChange={(e) => setTitleOffsetY(e.target.value)} />
+              </label>
             </div>
           </div>
         </section>
@@ -356,8 +430,16 @@ export default function BrandingPage({ setNotice }: Props) {
             </div>
             <span className="branding-preview-tag">A4 Print</span>
           </div>
-          <div className="branding-preview-sheet">
-            <div style={{ width: 180 * PX_PER_MM, maxWidth: "100%", margin: "0 auto" }}>
+          <div ref={previewSheetRef} className="branding-preview-sheet">
+            <div style={{ width: "100%", height: previewHeight != null ? previewHeight : "auto", overflow: "hidden" }}>
+            <div
+              ref={previewContentRef}
+              style={{
+                width: PREVIEW_CONTENT_WIDTH,
+                transform: `scale(${previewScale})`,
+                transformOrigin: "top left",
+              }}
+            >
               <div style={{
                 minHeight: Math.max(28 * PX_PER_MM, (lh + 10) * PX_PER_MM),
                 display: "flex",
@@ -382,7 +464,7 @@ export default function BrandingPage({ setNotice }: Props) {
                     </div>
                   ) : alignment === "right" ? (
                     <div style={{ width: "100%", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                      <div style={{ width: lw * PX_PER_MM, flexShrink: 0, visibility: "hidden" }} aria-hidden="true" />
+                      {titleAlignment === "center" && <div style={{ width: lw * PX_PER_MM, flexShrink: 0, visibility: "hidden" }} aria-hidden="true" />}
                       {titleEl}
                       <div style={{ width: lw * PX_PER_MM, flexShrink: 0, display: "flex", justifyContent: "flex-end" }}>{logoEl}</div>
                     </div>
@@ -390,7 +472,7 @@ export default function BrandingPage({ setNotice }: Props) {
                     <div style={{ width: "100%", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
                       <div style={{ width: lw * PX_PER_MM, flexShrink: 0, display: "flex", justifyContent: "flex-start" }}>{logoEl}</div>
                       {titleEl}
-                      <div style={{ width: lw * PX_PER_MM, flexShrink: 0, visibility: "hidden" }} aria-hidden="true" />
+                      {titleAlignment === "center" && <div style={{ width: lw * PX_PER_MM, flexShrink: 0, visibility: "hidden" }} aria-hidden="true" />}
                     </div>
                   )
                 ) : trimmedTitle ? (
@@ -424,6 +506,7 @@ export default function BrandingPage({ setNotice }: Props) {
                   <span>Page 1 of 1</span>
                 </div>
               </div>
+            </div>
             </div>
           </div>
           <p className="muted" style={{ fontSize: 11, margin: "8px 0 0" }}>Applies to prescriptions, pharmacy bills, discharge summaries, OP/IP prints and exported PDFs. Documents fall back to the default HospAI layout wherever nothing is configured.</p>

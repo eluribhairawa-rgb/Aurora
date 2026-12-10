@@ -115,6 +115,12 @@ textarea::placeholder {
   color: hsl(var(--muted-foreground));
 }
 
+.doctor-rx-page-root input::placeholder,
+.doctor-rx-page-root textarea::placeholder {
+  color: hsl(var(--muted-foreground));
+  opacity: 0.42;
+}
+
 input:focus,
 select:focus,
 textarea:focus {

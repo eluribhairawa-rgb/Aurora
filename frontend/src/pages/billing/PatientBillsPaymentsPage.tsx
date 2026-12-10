@@ -103,6 +103,8 @@ export default function PatientBillsPaymentsPage({ setNotice, onNavigate, select
           time: String(r.date_time || "").split(" ").slice(1).join(" "),
           receipt_type: r.service,
           payment_mode: r.mode,
+          reference: r.reference || "",
+          received_by: r.received_by || "",
           total_amount: r.amount,
           amount: r.amount,
         })));
@@ -308,80 +310,258 @@ export default function PatientBillsPaymentsPage({ setNotice, onNavigate, select
     printViaIframe(html);
   };
 
-  /** Every bill of the patient in one document (same template and letterhead as the receipt);
-   * the browser's print dialog saves it as PDF. */
+  /** Print all visit bills in a single clean invoice without invoice numbers,
+   * listing lab tests and service items directly under the shared HospAI header and footer. */
   const handlePrintAllBills = () => {
     const p = patientData?.patient;
     const bills: any[] = patientData?.bills || [];
     if (!p || bills.length === 0) return;
-    const money = (v: any) => `₹${Number(v || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-    const status = (b: any) => {
-      const s = String(b.payment_status || b.status || "").replace(/_/g, " ").trim();
-      return s ? s.charAt(0).toUpperCase() + s.slice(1) : Number(b.due_amount ?? b.balance ?? 0) > 0 ? "Due" : "Paid";
+
+    const esc = (v: any) =>
+      String(v ?? "—")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    const money = (v: any) =>
+      `₹${Number(v || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    const formatMode = (m: any) => {
+      const s = String(m || "Cash").trim();
+      if (!s) return "Cash";
+      if (s.toUpperCase() === "UPI") return "UPI";
+      return s.charAt(0).toUpperCase() + s.slice(1).toLowerCase().replace(/_/g, " ");
     };
+    const formatPayDate = (raw: any) => {
+      if (!raw) return "—";
+      const d = new Date(raw);
+      if (!isNaN(d.getTime())) {
+        return d.toLocaleString("en-IN", {
+          day: "2-digit",
+          month: "short",
+          year: "numeric",
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: true,
+        }).replace(/\bam\b/i, "AM").replace(/\bpm\b/i, "PM");
+      }
+      return String(raw).slice(0, 16).replace("T", " ");
+    };
+
     const sorted = [...bills].sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")));
     const sum = (key: (b: any) => any) => sorted.reduce((t, b) => t + Number(key(b) || 0), 0);
+    const totalGross = sum((b) => b.gross_amount ?? b.total_amount ?? b.net_bill);
     const totalBilled = sum((b) => b.total_amount ?? b.net_bill);
     const totalPaid = sum((b) => b.paid_amount ?? b.applied);
     const totalDue = sum((b) => b.due_amount ?? b.balance);
 
-    const itemSections = sorted
-      .filter((b) => Array.isArray(b.items) && b.items.length > 0)
-      .map((b) => ({
-        title: `${b.invoice_no || `Bill ${b.id}`} · ${b.module || "Bill"} · ${b.date || ""}`,
-        columns: ["#", "Item", "Qty", "Amount (₹)"],
-        rows: b.items.map((it: any, i: number) => [i + 1, it.name || "-", it.quantity ?? "-", money(it.amount)]),
-        totals: [{ label: "Bill total", value: money(b.total_amount ?? b.net_bill) }],
-      }));
+    // Flatten all line items (e.g., Doctor Consultation + individual Lab Billing test names) without invoice numbers.
+    const lineItems: { name: string; amount: number }[] = [];
+    for (const b of sorted) {
+      if (Array.isArray(b.items) && b.items.length > 0) {
+        for (const it of b.items) {
+          lineItems.push({
+            name: String(it.name || it.test_name || "Service"),
+            amount: Number(it.amount ?? 0),
+          });
+        }
+      } else {
+        const mod = String(b.module || "").toUpperCase();
+        lineItems.push({
+          name: mod === "OP" ? "Doctor Consultation" : `${mod || "Hospital"} Charges`,
+          amount: Number(b.total_amount ?? b.net_bill ?? 0),
+        });
+      }
+    }
 
-    // The API sends recent_payments; older responses used receipts.
     const payments: any[] = patientData?.recent_payments || patientData?.receipts || [];
-    const paymentSection = payments.length
-      ? [{
-          title: "Payments received",
-          columns: ["Date / Time", "Receipt No", "For", "Mode", "Amount (₹)"],
-          rows: payments.map((r: any) => [
-            r.date_time || (r.created_at ? String(r.created_at).slice(0, 16).replace("T", " ") : "-"),
-            r.receipt_no || "-",
-            r.service || r.receipt_type || "Bill payment",
-            String(r.mode || r.payment_mode || "-").toUpperCase(),
-            money(r.amount ?? r.total_amount),
-          ]),
-          totals: [{ label: "Total received", value: money(payments.reduce((t, r) => t + Number(r.amount ?? r.total_amount ?? 0), 0)) }],
-        }]
-      : [];
+    const modesText = payments.length
+      ? Array.from(new Set(payments.map((r) => formatMode(r.mode || r.payment_mode)))).join(", ")
+      : "Cash";
+    const receivedByText = payments.map((r) => String(r.received_by || "").trim()).find(Boolean) || "";
+    const overallStatus = totalDue <= 0 ? "PAID" : totalPaid > 0 ? "PARTIAL" : "DUE";
 
-    const html = buildPrintDocumentHtml({
-      title: `Patient Bill Statement - ${p.name || p.patient_id}`,
-      subtitleLines: [
-        "HospAI · Billing Department",
-        `All bills · ${sorted.length} bill${sorted.length === 1 ? "" : "s"}`,
-        `Printed: ${new Date().toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}`,
-      ],
-      meta: [
-        { label: "Patient UHID", value: p.patient_id || p.uhid || "-" },
-        { label: "Patient Name", value: p.name || "-" },
-        { label: "Age / Gender", value: `${p.age ?? "-"} / ${p.gender || "-"}` },
-        { label: "Mobile", value: p.phone || "-" },
-      ],
-      columns: ["#", "Date", "Bill No", "Service", "Total (₹)", "Paid (₹)", "Due (₹)", "Status"],
-      rows: sorted.map((b, i) => [
-        i + 1,
-        b.date || "-",
-        b.invoice_no || `Bill ${b.id}`,
-        b.module || "-",
-        money(b.total_amount ?? b.net_bill),
-        money(b.paid_amount ?? b.applied),
-        money(b.due_amount ?? b.balance),
-        status(b),
-      ]),
-      totals: [
-        { label: "Total billed", value: money(totalBilled) },
-        { label: "Total paid", value: money(totalPaid) },
-        { label: "Balance due", value: money(totalDue), grand: true },
-      ],
-      sections: [...itemSections, ...paymentSection],
-    });
+    const ageStr = p.age != null && String(p.age).trim() !== "" ? `${p.age} Y` : "—";
+    const genderStr = p.gender ? String(p.gender) : "—";
+    const ageSex = `${ageStr} / ${genderStr}`;
+
+    const html = `
+      <html>
+        <head>
+          <title>Invoice - ${esc(p.name || p.patient_id)}</title>
+          <style>
+            @page { size: A4 portrait; margin: 14mm; }
+            * { box-sizing: border-box; }
+            body { margin: 0; font-family: Arial, Helvetica, sans-serif; color: #111827; background: #fff; font-size: 12px; }
+            .hospai-shared-report-row { display: none !important; }
+            .inv-meta {
+              display: grid;
+              grid-template-columns: repeat(3, 1fr);
+              border: 1px solid #cbd5e1;
+              margin-bottom: 16px;
+            }
+            .inv-meta-cell {
+              padding: 8px 12px;
+              border-bottom: 1px solid #e2e8f0;
+            }
+            .inv-meta-cell:nth-child(n+4) { border-bottom: none; }
+            .inv-meta-label { font-size: 10.5px; color: #64748b; margin-bottom: 2px; }
+            .inv-meta-val { font-size: 12.5px; font-weight: 700; color: #0f172a; }
+            table.inv-table { width: 100%; border-collapse: collapse; }
+            table.inv-table th {
+              background: #f1f5f9;
+              color: #0f172a;
+              font-size: 10.5px;
+              font-weight: 700;
+              text-transform: uppercase;
+              letter-spacing: 0.03em;
+              padding: 7px 10px;
+              text-align: left;
+              border-top: 1px solid #cbd5e1;
+              border-bottom: 1px solid #cbd5e1;
+            }
+            table.inv-table td {
+              padding: 7px 10px;
+              border-bottom: 1px solid #e2e8f0;
+              font-size: 12px;
+              color: #1e293b;
+            }
+            table.inv-table th.num, table.inv-table td.num { text-align: right; }
+            table.inv-table th.idx, table.inv-table td.idx { width: 42px; }
+            .inv-totals-wrap {
+              display: flex;
+              justify-content: flex-end;
+              margin-top: 8px;
+              margin-bottom: 16px;
+            }
+            .inv-totals { width: 280px; }
+            .inv-total-row {
+              display: flex;
+              justify-content: space-between;
+              padding: 5px 10px;
+              font-size: 12.5px;
+              color: #1e293b;
+            }
+            .inv-total-row.bold { font-weight: 700; color: #0f172a; }
+            .inv-total-row.balance {
+              border-top: 1.5px solid #0f172a;
+              margin-top: 4px;
+              padding-top: 7px;
+              font-weight: 700;
+              font-size: 13px;
+              color: #0f172a;
+            }
+            .inv-received-note {
+              font-size: 12px;
+              color: #1e293b;
+              margin: 8px 0 14px;
+            }
+            .inv-section-title {
+              font-size: 12.5px;
+              font-weight: 700;
+              color: #0f172a;
+              margin: 0 0 6px;
+            }
+            .inv-status-foot {
+              margin-top: 16px;
+              font-size: 11px;
+              color: #475569;
+            }
+          </style>
+        </head>
+        <body>
+          <div class="inv-meta">
+            <div class="inv-meta-cell">
+              <div class="inv-meta-label">Patient</div>
+              <div class="inv-meta-val">${esc(p.name || p.patient_id)}</div>
+            </div>
+            <div class="inv-meta-cell">
+              <div class="inv-meta-label">Patient ID</div>
+              <div class="inv-meta-val">${esc(p.patient_id || p.uhid || "—")}</div>
+            </div>
+            <div class="inv-meta-cell">
+              <div class="inv-meta-label">Age / Sex</div>
+              <div class="inv-meta-val">${esc(ageSex)}</div>
+            </div>
+            <div class="inv-meta-cell">
+              <div class="inv-meta-label">Visit date</div>
+              <div class="inv-meta-val">${esc(p.visit_date || targetDate || "—")}</div>
+            </div>
+            <div class="inv-meta-cell">
+              <div class="inv-meta-label">Referred by</div>
+              <div class="inv-meta-val">${esc(p.referred_by || "Self")}</div>
+            </div>
+            <div class="inv-meta-cell">
+              <div class="inv-meta-label">Mobile</div>
+              <div class="inv-meta-val">${esc(p.phone || "—")}</div>
+            </div>
+          </div>
+
+          <table class="inv-table">
+            <thead>
+              <tr>
+                <th class="idx">#</th>
+                <th>DESCRIPTION</th>
+                <th class="num">AMOUNT</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${lineItems.map((it, i) => `
+                <tr>
+                  <td class="idx">${i + 1}</td>
+                  <td>${esc(it.name)}</td>
+                  <td class="num">${money(it.amount)}</td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+
+          <div class="inv-totals-wrap">
+            <div class="inv-totals">
+              <div class="inv-total-row"><span>Gross</span><span>${money(totalGross)}</span></div>
+              <div class="inv-total-row bold"><span>Net total</span><span>${money(totalBilled)}</span></div>
+              <div class="inv-total-row"><span>Received</span><span>${money(totalPaid)}</span></div>
+              <div class="inv-total-row balance"><span>Balance due</span><span>${money(totalDue)}</span></div>
+            </div>
+          </div>
+
+          ${totalPaid > 0 ? `
+            <div class="inv-received-note">
+              <strong>Amount received:</strong> ${money(totalPaid)} by ${esc(modesText)}${receivedByText ? ` · received by ${esc(receivedByText)}` : ""}
+            </div>
+          ` : ""}
+
+          ${payments.length > 0 ? `
+            <div class="inv-section-title">Payments</div>
+            <table class="inv-table">
+              <thead>
+                <tr>
+                  <th>RECEIPT</th>
+                  <th>DATE</th>
+                  <th>METHOD</th>
+                  <th>REFERENCE</th>
+                  <th class="num">AMOUNT</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${payments.map((r) => `
+                  <tr>
+                    <td><strong>${esc(r.receipt_no || "—")}</strong></td>
+                    <td>${esc(formatPayDate(r.created_at || r.date_time))}</td>
+                    <td>${esc(formatMode(r.mode || r.payment_mode))}</td>
+                    <td>${esc(r.reference || "—")}</td>
+                    <td class="num">${money(r.amount ?? r.total_amount)}</td>
+                  </tr>
+                `).join("")}
+              </tbody>
+            </table>
+          ` : ""}
+
+          <div class="inv-status-foot">
+            Status: <strong>${overallStatus}</strong> · This is a computer-generated document.
+          </div>
+        </body>
+      </html>
+    `;
     printViaIframe(html);
   };
 

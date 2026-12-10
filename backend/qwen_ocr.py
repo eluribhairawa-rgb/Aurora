@@ -16,8 +16,8 @@ except Exception:  # pragma: no cover - dependency guard
     ImageOps = None
 
 
-QWEN_OCR_URL = (os.getenv("QWEN_OCR_URL") or "http://host.docker.internal:8700/v1").rstrip("/")
-QWEN_OCR_MODEL = os.getenv("QWEN_OCR_MODEL") or "qwen3-vl-8b"
+QWEN_OCR_URL = (os.getenv("QWEN_OCR_URL") or "").rstrip("/")
+QWEN_OCR_MODEL = os.getenv("QWEN_OCR_MODEL") or ""
 # Must stay below nginx's proxy_read_timeout (120s).
 QWEN_OCR_TIMEOUT = float(os.getenv("QWEN_OCR_TIMEOUT") or 110)
 # Long edge in pixels; larger images are downscaled before being sent to the model.

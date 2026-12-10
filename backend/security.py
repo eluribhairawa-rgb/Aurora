@@ -589,8 +589,13 @@ def reset_hospital_admin_password(db: Session, hospital_id: int, username: str, 
 def create_default_users(db: Session):
     """Seed baseline accounts on first run only (insert-only-if-absent)."""
     hospital_id = resolve_hospital_id(db)
-    default_admin_username = os.getenv("DEFAULT_ADMIN_USERNAME", "employee")
-    default_admin_password = os.getenv("DEFAULT_ADMIN_PASSWORD", "employee123")
+    # Serialise concurrent worker startups: first worker inserts, the rest then see the row.
+    from sqlalchemy import text as _sql_text
+    db.execute(_sql_text("SELECT pg_advisory_xact_lock(:k)"), {"k": 7482915002})
+    default_admin_username = (os.getenv("DEFAULT_ADMIN_USERNAME") or "").strip()
+    default_admin_password = os.getenv("DEFAULT_ADMIN_PASSWORD") or ""
+    if not default_admin_username or not default_admin_password:
+        raise RuntimeError("DEFAULT_ADMIN_USERNAME and DEFAULT_ADMIN_PASSWORD must be set in the environment.")
 
     default_accounts = [
         {

@@ -20,3 +20,7 @@ CREATE TABLE IF NOT EXISTS document_branding (
     updated_by       VARCHAR(100),
     updated_at       TIMESTAMP NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE document_branding ADD COLUMN IF NOT EXISTS title_alignment VARCHAR(10) NOT NULL DEFAULT 'center';
+ALTER TABLE document_branding ADD COLUMN IF NOT EXISTS title_offset_x_mm NUMERIC(6,2) NOT NULL DEFAULT 0;
+ALTER TABLE document_branding ADD COLUMN IF NOT EXISTS title_offset_y_mm NUMERIC(6,2) NOT NULL DEFAULT 0;

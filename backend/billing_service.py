@@ -2132,6 +2132,14 @@ def get_patient_bills_and_history(db: Session, patient_id_or_q: str):
                         (inv_id,)
                     )
                     items = [dict(r) for r in cursor.fetchall()]
+            if not items:
+                mod = (inv.get("module") or "OP").upper()
+                default_desc = "Doctor Consultation" if mod == "OP" else f"{mod} Charges"
+                desc = (inv.get("notes") or "").strip() or (inv.get("invoice_type") or "").strip() or default_desc
+                items = [{"name": desc, "quantity": 1, "amount": float(tot)}]
+
+            gross = to_decimal(inv.get("subtotal")) or tot
+            disc = to_decimal(inv.get("discount")) or Decimal("0")
 
             bills_list.append({
                 "id": inv_id,
@@ -2139,6 +2147,8 @@ def get_patient_bills_and_history(db: Session, patient_id_or_q: str):
                 "invoice_no": inv["invoice_no"],
                 "module": inv.get("module") or "OP",
                 "service_desc": f"{inv.get('module')} · {inv.get('invoice_no')}",
+                "gross_amount": float(gross),
+                "discount_amount": float(disc),
                 "net_bill": float(tot),
                 "total_amount": float(tot),
                 "applied": float(paid),
@@ -2155,7 +2165,8 @@ def get_patient_bills_and_history(db: Session, patient_id_or_q: str):
         # Lab & Diagnostics billing, pharmacy counter and multi-bill collections alike).
         cursor.execute(
             """
-            SELECT ip.id, ip.created_at, ip.amount, ip.payment_mode,
+            SELECT ip.id, ip.created_at, ip.amount, ip.payment_mode, ip.gateway_ref,
+                   COALESCE(NULLIF(ip.created_by, ''), fr.created_by, '') AS received_by,
                    COALESCE(NULLIF(ip.receipt_no, ''), fr.receipt_no, 'PMT-' || ip.id) AS receipt_no,
                    i.invoice_no, i.module
             FROM invoice_payments ip
@@ -2172,11 +2183,24 @@ def get_patient_bills_and_history(db: Session, patient_id_or_q: str):
             recent_payments.append({
                 "id": r["id"],
                 "receipt_no": r["receipt_no"],
+                "created_at": r["created_at"].isoformat() if hasattr(r["created_at"], "isoformat") else str(r["created_at"] or ""),
                 "date_time": dt_str,
                 "service": f"{r['module'] or 'Bill'} ({r['invoice_no'] or 'Payment'})",
                 "mode": (r["payment_mode"] or "Cash").upper(),
+                "reference": r["gateway_ref"] or "",
+                "received_by": r["received_by"] or "",
                 "amount": float(to_decimal(r["amount"])),
             })
+
+        referred_by = next(
+            (
+                (inv.get("referral_source") or "").strip()
+                for inv in invoices
+                if (inv.get("referral_source") or "").strip()
+                and (inv.get("referral_source") or "").strip().lower() != "lab & diagnostics billing"
+            ),
+            "",
+        ) or next(((inv.get("doctor_name") or "").strip() for inv in invoices if (inv.get("doctor_name") or "").strip()), "") or "Self"
 
         return {
             "patient": {
@@ -2186,6 +2210,7 @@ def get_patient_bills_and_history(db: Session, patient_id_or_q: str):
                 "phone": patient.get("phone"),
                 "age": patient.get("age"),
                 "gender": patient.get("gender"),
+                "referred_by": referred_by,
                 "visit_date": current_ist_datetime().strftime("%d %b %Y"),
             },
             "bills": bills_list,
