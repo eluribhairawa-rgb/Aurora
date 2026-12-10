@@ -900,7 +900,25 @@ export default function PatientBillsPaymentsPage({ setNotice, onNavigate, select
                             )}
                           </td>
                           <td>
-                            <div style={{ fontWeight: 600, color: "#0f172a" }}>{b.invoice_no}</div>
+                            {Array.isArray(b.items) && b.items.length > 0 ? (
+                              b.items.length === 1 ? (
+                                <div style={{ fontWeight: 600, color: "#0f172a" }}>
+                                  {b.items[0].name || (b.module === "OP" ? "Doctor Consultation" : `${b.module || "Hospital"} Charges`)}
+                                </div>
+                              ) : (
+                                <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
+                                  {b.items.map((it: any, idx: number) => (
+                                    <div key={idx} style={{ fontWeight: 600, color: "#0f172a", fontSize: "0.85rem" }}>
+                                      {idx + 1}. {it.name || "Service"} <span style={{ color: "#64748b", fontWeight: 500 }}>— ₹{fmt(it.amount)}</span>
+                                    </div>
+                                  ))}
+                                </div>
+                              )
+                            ) : (
+                              <div style={{ fontWeight: 600, color: "#0f172a" }}>
+                                {b.module === "OP" ? "Doctor Consultation" : `${b.module || "Hospital"} Charges`}
+                              </div>
+                            )}
                             <div style={{ fontSize: "0.75rem", color: "#64748b" }}>
                               {b.module || "General"} · {b.payment_status?.toUpperCase() || "OP"}
                             </div>
@@ -934,7 +952,7 @@ export default function PatientBillsPaymentsPage({ setNotice, onNavigate, select
             <div className="billing-card">
               <div className="billing-card-header">
                 <h3 className="billing-card-title">
-                  {expandedBill.module} bill details ({expandedBill.invoice_no})
+                  {expandedBill.module} bill details
                 </h3>
                 <div style={{ display: "flex", gap: "12px", alignItems: "center" }}>
                   <span
@@ -962,18 +980,32 @@ export default function PatientBillsPaymentsPage({ setNotice, onNavigate, select
                     </tr>
                   </thead>
                   <tbody>
-                    <tr>
-                      <td>
-                        <div style={{ fontWeight: 600 }}>
-                          {expandedBill.module === "Pharmacy" ? "Prescribed Medicines & Supplies" : `${expandedBill.module} Clinical Service`}
-                        </div>
-                        <div style={{ fontSize: "0.75rem", color: "#64748b" }}>
-                          Attending: {expandedBill.doctor_name || "Hospital Staff"}
-                        </div>
-                      </td>
-                      <td>1</td>
-                      <td style={{ textAlign: "right", fontWeight: 700 }}>₹{fmt(expandedBill.total_amount)}</td>
-                    </tr>
+                    {Array.isArray(expandedBill.items) && expandedBill.items.length > 0 ? (
+                      expandedBill.items.map((it: any, idx: number) => (
+                        <tr key={idx}>
+                          <td>
+                            <div style={{ fontWeight: 600, color: "#0f172a" }}>
+                              {idx + 1}. {it.name || "Service"}
+                            </div>
+                          </td>
+                          <td>{it.quantity ?? 1}</td>
+                          <td style={{ textAlign: "right", fontWeight: 700 }}>₹{fmt(it.amount)}</td>
+                        </tr>
+                      ))
+                    ) : (
+                      <tr>
+                        <td>
+                          <div style={{ fontWeight: 600 }}>
+                            {expandedBill.module === "OP" ? "Doctor Consultation" : expandedBill.module === "Pharmacy" ? "Prescribed Medicines & Supplies" : `${expandedBill.module} Clinical Service`}
+                          </div>
+                          <div style={{ fontSize: "0.75rem", color: "#64748b" }}>
+                            Attending: {expandedBill.doctor_name || "Hospital Staff"}
+                          </div>
+                        </td>
+                        <td>1</td>
+                        <td style={{ textAlign: "right", fontWeight: 700 }}>₹{fmt(expandedBill.total_amount)}</td>
+                      </tr>
+                    )}
                     {expandedBill.paid_amount > 0 && (
                       <tr style={{ background: "#f8fafc" }}>
                         <td colSpan={2} style={{ textAlign: "right", color: "#64748b" }}>Previously Applied:</td>

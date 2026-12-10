@@ -112,7 +112,9 @@ function buildBrandRowHtml(): string {
   const titleHtml = `<div style="flex: 1; min-width: 0; width: 100%; text-align: ${titleAlign}; display: flex; flex-direction: column; align-items: ${titleFlexAlign}; justify-content: center; gap: 1mm; position: relative; left: ${titleOx}mm; top: ${titleOy}mm;">${titleContent}</div>`;
 
   if (!b.logo?.data_uri) {
-    return `<div class="hospai-shared-brand-row" style="align-items: center; justify-content: center; min-height: auto; padding: 2.5mm 0;">
+    const padTop = (2.5 + Math.max(0, -titleOy)).toFixed(2);
+    const padBot = (2.5 + Math.max(0, titleOy)).toFixed(2);
+    return `<div class="hospai-shared-brand-row" style="align-items: center; justify-content: center; min-height: auto; padding: ${padTop}mm 0 ${padBot}mm;">
       ${titleHtml}
     </div>`;
   }
@@ -120,24 +122,26 @@ function buildBrandRowHtml(): string {
   const [w, h] = fitMm(b.logo.width_px, b.logo.height_px, b.logo_box_mm[0], b.logo_box_mm[1], b.auto_fit_scaling);
   // Prevent any negative Y offset from shifting the logo past the top boundary
   const safeOffsetY = Math.max(b.logo_offset_y_mm ?? 0, -2.5);
+  const rowPadTop = (2.5 + Math.max(0, -safeOffsetY, -titleOy)).toFixed(2);
+  const rowPadBot = (2.5 + Math.max(0, safeOffsetY, titleOy)).toFixed(2);
   const logoImg = `<img src="${b.logo.data_uri}" alt="${escapeBrandText(titleText || "Hospital logo")}" style="display: block; width: ${w.toFixed(2)}mm; height: ${h.toFixed(2)}mm; max-width: 100%; object-fit: contain; position: relative; left: ${b.logo_offset_x_mm}mm; top: ${safeOffsetY}mm;" />`;
 
   if (!titleText) {
     const justify = b.logo_alignment === "center" ? "center" : b.logo_alignment === "right" ? "flex-end" : "flex-start";
-    return `<div class="hospai-shared-brand-row" style="justify-content: ${justify}; align-items: center; min-height: auto; padding: 2.5mm 0;">
+    return `<div class="hospai-shared-brand-row" style="justify-content: ${justify}; align-items: center; min-height: auto; padding: ${rowPadTop}mm 0 ${(2.5 + Math.max(0, safeOffsetY)).toFixed(2)}mm;">
       <div style="display: flex; align-items: center; justify-content: ${justify}; overflow: visible;">${logoImg}</div>
     </div>`;
   }
 
   if (b.logo_alignment === "center") {
-    return `<div class="hospai-shared-brand-row" style="flex-direction: column; align-items: center; justify-content: center; min-height: auto; gap: 2.5mm; padding: 2.5mm 0;">
+    return `<div class="hospai-shared-brand-row" style="flex-direction: column; align-items: center; justify-content: center; min-height: auto; gap: 2.5mm; padding: ${rowPadTop}mm 0 ${rowPadBot}mm;">
       <div style="display: flex; align-items: center; justify-content: center; overflow: visible;">${logoImg}</div>
       ${titleHtml}
     </div>`;
   }
 
   if (b.logo_alignment === "right") {
-    return `<div class="hospai-shared-brand-row" style="align-items: center; justify-content: space-between; min-height: auto; gap: 3mm; padding: 2.5mm 0;">
+    return `<div class="hospai-shared-brand-row" style="align-items: center; justify-content: space-between; min-height: auto; gap: 3mm; padding: ${rowPadTop}mm 0 ${rowPadBot}mm;">
       ${titleAlign === "center" ? `<div style="flex-shrink: 0; width: ${w.toFixed(2)}mm; visibility: hidden;" aria-hidden="true"></div>` : ""}
       ${titleHtml}
       <div style="flex-shrink: 0; width: ${w.toFixed(2)}mm; display: flex; align-items: center; justify-content: flex-end; overflow: visible;">${logoImg}</div>
@@ -145,7 +149,7 @@ function buildBrandRowHtml(): string {
   }
 
   // Default: left alignment
-  return `<div class="hospai-shared-brand-row" style="align-items: center; justify-content: space-between; min-height: auto; gap: 3mm; padding: 2.5mm 0;">
+  return `<div class="hospai-shared-brand-row" style="align-items: center; justify-content: space-between; min-height: auto; gap: 3mm; padding: ${rowPadTop}mm 0 ${rowPadBot}mm;">
     <div style="flex-shrink: 0; width: ${w.toFixed(2)}mm; display: flex; align-items: center; justify-content: flex-start; overflow: visible;">${logoImg}</div>
     ${titleHtml}
     ${titleAlign === "center" ? `<div style="flex-shrink: 0; width: ${w.toFixed(2)}mm; visibility: hidden;" aria-hidden="true"></div>` : ""}
