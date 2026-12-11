@@ -84,16 +84,22 @@ def create_lab_bill(db, payload, username, hospital_id):
         raise ValueError(f"UHID {patient_id} is not a registered patient.")
     patient_id = patient["patient_id"]
 
+    bill_type = str(payload.get("bill_type") or "LAB").strip().upper()
+    is_services = bill_type == "SERVICES"
+
     items = _clean_items(payload.get("items"))
     gross = round(sum(it["amount"] for it in items), 2)
     discount, net = lq.apply_percent_discount(gross, payload.get("discount_percent") or 0)
     payments = clean_payments(payload.get("payments"), net)
     doctor = " ".join(str(payload.get("doctor_name") or "").split()) or None
 
-    invoice_no = f"INV-LAB-{datetime.now().strftime('%Y%m%d%H%M%S%f')}"
+    prefix = "INV-SRV" if is_services else "INV-LAB"
+    invoice_no = f"{prefix}-{datetime.now().strftime('%Y%m%d%H%M%S%f')}"
     invoice_id = lq.create_invoice(db, {
-        "invoice_no": invoice_no, "patient_id": patient_id, "module": "LAB", "doctor_name": doctor,
-        "referral_source": "Lab & Diagnostics billing",
+        "invoice_no": invoice_no, "patient_id": patient_id,
+        "module": "OTHER" if is_services else "LAB",
+        "doctor_name": doctor,
+        "referral_source": "Service billing" if is_services else "Lab & Diagnostics billing",
         "subtotal": gross, "discount": discount, "tax": 0, "total_amount": net,
         "paid_amount": 0, "payment_status": "due" if net > 0 else "paid",
         "created_by": username, "hospital_id": hospital_id,
@@ -105,12 +111,13 @@ def create_lab_bill(db, payload, username, hospital_id):
                 "INSERT INTO lab_bill_items (invoice_id, test_name, amount, sort_order) VALUES (?, ?, ?, ?)",
                 (invoice_id, it["test_name"], it["amount"], i),
             )
-        # create_invoice also writes the legacy diagnostics summary row that the revenue
-        # reports read; give it the real test names and referring doctor.
-        cursor.execute(
-            "UPDATE diagnostics SET test_name = ?, doctor_name = COALESCE(?, doctor_name), quantity = ? WHERE invoice_no = ?",
-            (", ".join(it["test_name"] for it in items)[:1000], doctor, len(items), invoice_no),
-        )
+        if not is_services:
+            # create_invoice also writes the legacy diagnostics summary row that the revenue
+            # reports read; give it the real test names and referring doctor.
+            cursor.execute(
+                "UPDATE diagnostics SET test_name = ?, doctor_name = COALESCE(?, doctor_name), quantity = ? WHERE invoice_no = ?",
+                (", ".join(it["test_name"] for it in items)[:1000], doctor, len(items), invoice_no),
+            )
         conn.commit()
     _record_payments(db, invoice_id, payments)
     return invoice_id
@@ -119,7 +126,7 @@ def create_lab_bill(db, payload, username, hospital_id):
 def collect_payment(db, invoice_id, payload):
     bill = get_lab_bill(db, invoice_id)
     if not bill:
-        raise LookupError("Lab bill not found.")
+        raise LookupError("Bill not found.")
     if bill["is_cancelled"]:
         raise ValueError("This bill is cancelled.")
     due = round(float(bill["due_amount"] or 0), 2)
@@ -132,7 +139,14 @@ def collect_payment(db, invoice_id, payload):
     return bill["patient_id"]
 
 
-def _bill_rows(cursor, where, params, limit=200):
+def _bill_rows(cursor, where, params, limit=200, bill_type="LAB"):
+    bt = str(bill_type or "LAB").strip().upper()
+    if bt == "SERVICES":
+        mod_filter = "UPPER(COALESCE(i.module, '')) = 'OTHER' AND i.invoice_no LIKE 'INV-SRV-%'"
+    elif bt == "ALL":
+        mod_filter = "(UPPER(COALESCE(i.module, '')) = 'LAB' OR (UPPER(COALESCE(i.module, '')) = 'OTHER' AND i.invoice_no LIKE 'INV-SRV-%'))"
+    else:
+        mod_filter = "UPPER(COALESCE(i.module, '')) = 'LAB'"
     cursor.execute(
         f"""
         SELECT i.id, i.invoice_no, i.patient_id, i.doctor_name, i.subtotal, i.discount, i.total_amount,
@@ -142,7 +156,7 @@ def _bill_rows(cursor, where, params, limit=200):
                p.age, p.gender, p.phone
         FROM invoices i
         LEFT JOIN patients p ON p.patient_id = i.patient_id
-        WHERE UPPER(COALESCE(i.module, '')) = 'LAB' AND {where}
+        WHERE {mod_filter} AND {where}
         ORDER BY i.created_at DESC
         LIMIT {int(limit)}
         """,
@@ -188,11 +202,11 @@ def _bill_rows(cursor, where, params, limit=200):
 
 def get_lab_bill(db, invoice_id):
     with get_connection(db) as conn:
-        rows = _bill_rows(conn.cursor(), "i.id = ?", (int(invoice_id),), limit=1)
+        rows = _bill_rows(conn.cursor(), "i.id = ?", (int(invoice_id),), limit=1, bill_type="ALL")
     return rows[0] if rows else None
 
 
-def list_lab_bills(db, hospital_id, patient_id=None, bill_date=None):
+def list_lab_bills(db, hospital_id, patient_id=None, bill_date=None, bill_type="LAB"):
     clauses, params = ["COALESCE(i.hospital_id, 1) = ?"], [hospital_id]
     if patient_id:
         clauses.append("i.patient_id = ?")
@@ -201,4 +215,4 @@ def list_lab_bills(db, hospital_id, patient_id=None, bill_date=None):
         clauses.append("DATE(i.created_at) = DATE(?)")
         params.append(bill_date)
     with get_connection(db) as conn:
-        return _bill_rows(conn.cursor(), " AND ".join(clauses), tuple(params))
+        return _bill_rows(conn.cursor(), " AND ".join(clauses), tuple(params), bill_type=bill_type)

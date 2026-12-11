@@ -8,6 +8,8 @@ import { fullPatientName, lookupPatientByUhid, normalizeUhidLookup } from "../li
 import type { Appointment, DoctorSchedule, Notice, OpSummary } from "../types";
 import { PRINT_BRAND_HEADER_DATA_URI } from "../lib/printBrand";
 import { printViaIframe } from "../lib/printViaIframe";
+import AddLabTestsPage from "./AddLabTestsPage";
+import AddServicesPage from "./AddServicesPage";
 
 const formatValidity = (days?: number | null) => (days ? `${days} day${days === 1 ? "" : "s"}` : "-");
 
@@ -160,6 +162,7 @@ export default function OpPage({ setNotice, canEdit }: Props) {
   const [summary, setSummary] = useState<OpSummary>(EMPTY_SUMMARY);
   const [schedules, setSchedules] = useState<DoctorSchedule[]>([]);
   const [appointments, setAppointments] = useState<Appointment[]>([]);
+  const [activeTab, setActiveTab] = useState<"doctor-scheduling" | "add-lab-tests" | "add-services">("doctor-scheduling");
   const [departments, setDepartments] = useState<Department[]>([]);
   const [departmentForm, setDepartmentForm] = useState<DepartmentForm>({ department_name: "" });
   const [deleteDepartmentId, setDeleteDepartmentId] = useState("");
@@ -599,6 +602,38 @@ export default function OpPage({ setNotice, canEdit }: Props) {
 
   return (
     <section className="module-page">
+      <div style={{ display: "flex", gap: 8, marginBottom: 16, flexWrap: "wrap", borderBottom: "1px solid #e2e8f0", paddingBottom: 12 }}>
+        {([
+          ["doctor-scheduling", "Doctor Scheduling"],
+          ["add-lab-tests", "Add Lab Tests"],
+          ["add-services", "Add Services"],
+        ] as const).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => setActiveTab(key)}
+            style={{
+              padding: "8px 18px",
+              borderRadius: 8,
+              border: activeTab === key ? "1.5px solid #1B3B5A" : "1px solid #cbd5e1",
+              background: activeTab === key ? "#1B3B5A" : "#ffffff",
+              color: activeTab === key ? "#ffffff" : "#334155",
+              fontSize: 13.5,
+              fontWeight: 700,
+              cursor: "pointer",
+            }}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {activeTab === "add-lab-tests" ? (
+        <AddLabTestsPage setNotice={setNotice} canEdit={canEdit} />
+      ) : activeTab === "add-services" ? (
+        <AddServicesPage setNotice={setNotice} canEdit={canEdit} />
+      ) : (
+        <>
       {loading ? <p className="muted">Loading Doctor Scheduling...</p> : null}
 
       <div className="op-desk-stack">
@@ -792,6 +827,8 @@ export default function OpPage({ setNotice, canEdit }: Props) {
         </div>
 
       </div>
+        </>
+      )}
     </section>
   );
 }

@@ -18,6 +18,8 @@ type Props = {
   setNotice: Dispatch<SetStateAction<Notice | null>>;
   onNavigate?: (page: string) => void;
   canWrite: boolean;
+  mode?: "lab" | "services";
+  embedded?: boolean;
 };
 
 type TestRow = { key: number; test_name: string; amount: string };
@@ -73,11 +75,12 @@ const newTest = (): TestRow => ({ key: rowKey++, test_name: "", amount: "" });
 const newPay = (mode = "cash", amount = ""): PayRow => ({ key: rowKey++, mode, amount, reference: "" });
 
 /** Same template and letterhead as the Billing receipts; the print dialog saves it as PDF. */
-export function printLabBill(bill: LabBill) {
+export function printLabBill(bill: LabBill, mode: "lab" | "services" = "lab") {
+  const isServices = mode === "services";
   const html = buildPrintDocumentHtml({
-    title: `Lab & Diagnostics Bill ${bill.invoice_no}`,
+    title: `${isServices ? "Service Bill" : "Lab & Diagnostics Bill"} ${bill.invoice_no}`,
     subtitleLines: [
-      "HospAI · Lab & Diagnostics",
+      isServices ? "HospAI · Service Billing" : "HospAI · Lab & Diagnostics",
       `Bill Date: ${fmtDateTime(bill.created_at)}`,
       `Status: ${statusLabel(bill)}`,
     ],
@@ -88,7 +91,7 @@ export function printLabBill(bill: LabBill) {
       { label: "Age / Gender", value: `${bill.age ?? "-"} / ${bill.gender || "-"}` },
       { label: "Referred By", value: bill.doctor_name || "-" },
     ],
-    columns: ["#", "Test / Service", "Amount (₹)"],
+    columns: ["#", isServices ? "Service" : "Test / Service", "Amount (₹)"],
     rows: bill.items.map((it, i) => [i + 1, it.test_name, money(it.amount)]),
     totals: [
       { label: "Subtotal", value: money(bill.subtotal || bill.total_amount) },
@@ -150,7 +153,8 @@ function PaymentRows({ rows, setRows, due, disabled }: { rows: PayRow[]; setRows
   );
 }
 
-export default function LabBillingPage({ setNotice, onNavigate, canWrite }: Props) {
+export default function LabBillingPage({ setNotice, onNavigate, canWrite, mode = "lab", embedded = false }: Props) {
+  const isServices = mode === "services";
   const { doctors } = useDoctorDirectory();
 
   // Patient
@@ -176,6 +180,16 @@ export default function LabBillingPage({ setNotice, onNavigate, canWrite }: Prop
   const [collectBill, setCollectBill] = useState<LabBill | null>(null);
   const [collectRows, setCollectRows] = useState<PayRow[]>([newPay()]);
   const [collecting, setCollecting] = useState(false);
+  const [catalogueTests, setCatalogueTests] = useState<Array<{ id: number; name: string; rate: number; active?: boolean }>>([]);
+
+  useEffect(() => {
+    const q = isServices ? "SERVICES" : "LAB";
+    apiFetch<{ items?: Array<{ id: number; name: string; rate: number; active?: boolean }> }>(`/api/lab-billing/catalogue?service_type=${q}`)
+      .then((res) => {
+        setCatalogueTests((res?.items || []).filter((it) => it.active !== false));
+      })
+      .catch(() => {});
+  }, [isServices]);
 
   const subtotal = useMemo(() => round2(tests.reduce((t, r) => t + (Number(r.amount) || 0), 0)), [tests]);
   const pct = Math.min(100, Math.max(0, Number(discountPercent) || 0));
@@ -192,17 +206,18 @@ export default function LabBillingPage({ setNotice, onNavigate, canWrite }: Prop
     setListLoading(true);
     try {
       const params = new URLSearchParams();
+      if (isServices) params.set("bill_type", "SERVICES");
       if (patientOnly && patient) params.set("patient_id", patient.patient_id);
       else params.set("date", listDate);
       const res = await apiFetch<{ bills?: LabBill[] }>(`/api/lab-billing/bills?${params.toString()}`);
       setBills(res.bills || []);
     } catch (error) {
-      reportError(setNotice, error as { message?: string; status?: number }, "Unable to load lab bills.");
+      reportError(setNotice, error as { message?: string; status?: number }, `Unable to load ${isServices ? "service" : "lab"} bills.`);
     } finally {
       setListLoading(false);
     }
   };
-  useEffect(() => { void loadBills(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [listDate, patientOnly, patient?.patient_id]);
+  useEffect(() => { void loadBills(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [listDate, patientOnly, patient?.patient_id, isServices]);
 
   const findPatient = async (e?: FormEvent) => {
     e?.preventDefault();
@@ -233,15 +248,16 @@ export default function LabBillingPage({ setNotice, onNavigate, canWrite }: Prop
   const saveBill = async (andPrint: boolean) => {
     if (!patient) { setNotice({ type: "warning", message: "Select the patient first." }); return; }
     const filled = tests.filter((t) => t.test_name.trim() || t.amount);
-    if (filled.length === 0) { setNotice({ type: "warning", message: "Add at least one test with its amount." }); return; }
+    if (filled.length === 0) { setNotice({ type: "warning", message: `Add at least one ${isServices ? "service" : "test"} with its amount.` }); return; }
     const bad = filled.find((t) => !t.test_name.trim() || !(Number(t.amount) > 0));
-    if (bad) { setNotice({ type: "warning", message: bad.test_name.trim() ? `Enter an amount for ${bad.test_name.trim()}.` : "Enter the test name for every amount." }); return; }
+    if (bad) { setNotice({ type: "warning", message: bad.test_name.trim() ? `Enter an amount for ${bad.test_name.trim()}.` : `Enter the ${isServices ? "service" : "test"} name for every amount.` }); return; }
     if (paying > net + 0.004) { setNotice({ type: "warning", message: `Payments (${money(paying)}) are more than the net amount (${money(net)}).` }); return; }
     setSaving(true);
     try {
       const res = await apiFetch<{ bill: LabBill }>("/api/lab-billing/bills", {
         method: "POST",
         body: JSON.stringify({
+          bill_type: isServices ? "SERVICES" : "LAB",
           patient_id: patient.patient_id,
           doctor_name: doctorName.trim() || undefined,
           discount_percent: pct || undefined,
@@ -252,13 +268,13 @@ export default function LabBillingPage({ setNotice, onNavigate, canWrite }: Prop
       const bill = res.bill;
       setNotice({
         type: "success",
-        message: `Lab bill ${bill.invoice_no} saved · ${money(bill.paid_amount)} received${bill.due_amount > 0 ? ` · ${money(bill.due_amount)} due` : ""}.`,
+        message: `${isServices ? "Service bill" : "Lab bill"} ${bill.invoice_no} saved · ${money(bill.paid_amount)} received${bill.due_amount > 0 ? ` · ${money(bill.due_amount)} due` : ""}.`,
       });
       resetForm();
       void loadBills();
-      if (andPrint) printLabBill(bill);
+      if (andPrint) printLabBill(bill, mode);
     } catch (error) {
-      reportError(setNotice, error as { message?: string; status?: number }, "Unable to save the lab bill.");
+      reportError(setNotice, error as { message?: string; status?: number }, `Unable to save the ${isServices ? "service" : "lab"} bill.`);
     } finally {
       setSaving(false);
     }
@@ -298,18 +314,22 @@ export default function LabBillingPage({ setNotice, onNavigate, canWrite }: Prop
     due: round2(bills.reduce((t, b) => t + (b.is_cancelled ? 0 : b.due_amount), 0)),
   }), [bills]);
 
+  const catalogueListId = isServices ? "service-billing-catalogue-items" : "lab-billing-catalogue-tests";
+
   return (
-    <div className="billing-page-wrapper">
-      <div className="billing-breadcrumbs">
-        <span className="breadcrumb-link" onClick={() => onNavigate?.("dashboard")}>HospAI</span>
-        <span className="separator">/</span>
-        <span className="current">Lab &amp; Diagnostics</span>
-      </div>
+    <div className="billing-page-wrapper" style={embedded ? { padding: 0, background: "transparent", minHeight: "auto" } : undefined}>
+      {!embedded && (
+        <div className="billing-breadcrumbs">
+          <span className="breadcrumb-link" onClick={() => onNavigate?.("dashboard")}>HospAI</span>
+          <span className="separator">/</span>
+          <span className="current">{isServices ? "Service Billing" : "Lab & Diagnostics"}</span>
+        </div>
+      )}
 
       <div className="billing-header-row">
         <div className="billing-title-block">
-          <h1>Lab &amp; Diagnostics Billing</h1>
-          <p>Write the tests and amounts, collect payment in one or more modes and print the bill.</p>
+          <h1>{isServices ? "Service Billing" : "Lab & Diagnostics Billing"}</h1>
+          <p>{isServices ? "Select services from Master Setup, collect payment in one or more modes and print the bill." : "Write the tests and amounts, collect payment in one or more modes and print the bill."}</p>
         </div>
       </div>
 
@@ -352,20 +372,24 @@ export default function LabBillingPage({ setNotice, onNavigate, canWrite }: Prop
         {/* Tests */}
         <div className="billing-left-col">
           <div className="billing-card">
-            <div className="billing-card-header"><h2 className="billing-card-title">Tests</h2></div>
+            <div className="billing-card-header"><h2 className="billing-card-title">{isServices ? "Services" : "Tests"}</h2></div>
             <div style={{ padding: "12px 16px" }}>
               <table className="billing-table" style={{ width: "100%" }}>
                 <thead>
-                  <tr><th style={{ width: "36px" }}>#</th><th>Test name</th><th style={{ width: "150px" }}>Amount (₹)</th><th style={{ width: "44px" }} /></tr>
+                  <tr><th style={{ width: "36px" }}>#</th><th>{isServices ? "Service name" : "Test name"}</th><th style={{ width: "150px" }}>Amount (₹)</th><th style={{ width: "44px" }} /></tr>
                 </thead>
                 <tbody>
                   {tests.map((t, i) => (
                     <tr key={t.key}>
                       <td>{i + 1}</td>
                       <td>
-                        <input className="billing-form-input" placeholder="e.g. CBC, Lipid profile, X-ray chest" value={t.test_name}
-                               disabled={!canWrite} aria-label={`Test name ${i + 1}`} maxLength={200}
-                               onChange={(e) => updateTest(t.key, { test_name: e.target.value })}
+                        <input className="billing-form-input" list={catalogueListId} placeholder={isServices ? "e.g. ECG, Ultrasound, Dressing" : "e.g. CBC, Lipid profile, X-ray chest"} value={t.test_name}
+                               disabled={!canWrite} aria-label={`${isServices ? "Service" : "Test"} name ${i + 1}`} maxLength={200}
+                               onChange={(e) => {
+                                 const val = e.target.value;
+                                 const match = catalogueTests.find((ct) => ct.name.toLowerCase() === val.trim().toLowerCase());
+                                 updateTest(t.key, match ? { test_name: match.name, amount: String(match.rate ?? "") } : { test_name: val });
+                               }}
                                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); setTests((prev) => [...prev, newTest()]); } }} />
                       </td>
                       <td>
@@ -375,14 +399,19 @@ export default function LabBillingPage({ setNotice, onNavigate, canWrite }: Prop
                       </td>
                       <td>
                         <button type="button" className="billing-btn-table-outline" disabled={!canWrite || tests.length === 1}
-                                onClick={() => setTests((prev) => prev.filter((x) => x.key !== t.key))} aria-label="Remove test">✕</button>
+                                onClick={() => setTests((prev) => prev.filter((x) => x.key !== t.key))} aria-label={isServices ? "Remove service" : "Remove test"}>✕</button>
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
+              <datalist id={catalogueListId}>
+                {catalogueTests.map((ct) => (
+                  <option key={ct.id} value={ct.name} />
+                ))}
+              </datalist>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: "16px", flexWrap: "wrap", marginTop: "12px" }}>
-                <button type="button" className="billing-btn-table-outline" disabled={!canWrite} onClick={() => setTests((prev) => [...prev, newTest()])}>+ Add test</button>
+                <button type="button" className="billing-btn-table-outline" disabled={!canWrite} onClick={() => setTests((prev) => [...prev, newTest()])}>{isServices ? "+ Add service" : "+ Add test"}</button>
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 110px", gap: "10px", alignItems: "end", minWidth: "320px" }}>
                   <div className="billing-form-group" style={{ margin: 0 }}>
                     <label className="billing-form-label">Referred by (optional)</label>
@@ -427,7 +456,7 @@ export default function LabBillingPage({ setNotice, onNavigate, canWrite }: Prop
                   {saving ? "Saving…" : "Save & Print"}
                 </button>
               </div>
-              {!canWrite && <p style={{ marginTop: "8px", fontSize: "12px", color: "#b45309" }}>You can view lab bills but not create them.</p>}
+              {!canWrite && <p style={{ marginTop: "8px", fontSize: "12px", color: "#b45309" }}>You can view {isServices ? "service" : "lab"} bills but not create them.</p>}
               {canWrite && !patient && <p style={{ marginTop: "8px", fontSize: "12px", color: "#64748b" }}>Search and select the patient to save the bill.</p>}
             </div>
           </div>
@@ -437,7 +466,7 @@ export default function LabBillingPage({ setNotice, onNavigate, canWrite }: Prop
       {/* Bills list */}
       <div className="billing-card" style={{ marginTop: "16px" }}>
         <div className="billing-card-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
-          <h2 className="billing-card-title">{patientOnly && patient ? `Lab bills · ${patientFullName(patient)}` : "Lab bills"}</h2>
+          <h2 className="billing-card-title">{patientOnly && patient ? `${isServices ? "Service" : "Lab"} bills · ${patientFullName(patient)}` : `${isServices ? "Service" : "Lab"} bills`}</h2>
           <div style={{ display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" }}>
             {patient && (
               <label style={{ fontSize: "12.5px", color: "#334155", display: "flex", alignItems: "center", gap: "6px" }}>
@@ -452,21 +481,20 @@ export default function LabBillingPage({ setNotice, onNavigate, canWrite }: Prop
           {listLoading ? (
             <p style={{ color: "#64748b", fontSize: "13px", padding: "12px 0" }}>Loading…</p>
           ) : bills.length === 0 ? (
-            <p style={{ color: "#94a3b8", fontSize: "13px", padding: "12px 0" }}>No lab bills {patientOnly && patient ? "for this patient" : "on this date"}.</p>
+            <p style={{ color: "#94a3b8", fontSize: "13px", padding: "12px 0" }}>No {isServices ? "service" : "lab"} bills {patientOnly && patient ? "for this patient" : "on this date"}.</p>
           ) : (
             <table className="billing-table" style={{ width: "100%" }}>
               <thead>
-                <tr><th>Date / Time</th><th>Bill No</th><th>Patient</th><th>Tests</th><th>Total</th><th>Paid</th><th>Due</th><th>Modes</th><th>Status</th><th style={{ textAlign: "right" }}>Actions</th></tr>
+                <tr><th>Date / Time</th><th>{isServices ? "Service Name" : "Test Name"}</th><th>Patient</th><th>Total</th><th>Paid</th><th>Due</th><th>Modes</th><th>Status</th><th style={{ textAlign: "right" }}>Actions</th></tr>
               </thead>
               <tbody>
                 {bills.map((b) => (
                   <tr key={b.id}>
                     <td style={{ whiteSpace: "nowrap" }}>{fmtDateTime(b.created_at)}</td>
-                    <td style={{ fontWeight: 700 }}>{b.invoice_no}</td>
-                    <td>{b.patient_name || "-"}<div style={{ fontSize: "11px", color: "#64748b" }}>{b.patient_id}</div></td>
-                    <td style={{ maxWidth: "260px" }} title={b.items.map((i) => i.test_name).join(", ")}>
-                      {b.items.slice(0, 3).map((i) => i.test_name).join(", ")}{b.items.length > 3 ? ` +${b.items.length - 3}` : ""}
+                    <td style={{ fontWeight: 700, maxWidth: "260px" }} title={b.items.map((i) => i.test_name).join(", ")}>
+                      {b.items.slice(0, 3).map((i) => i.test_name).join(", ") || "-"}{b.items.length > 3 ? ` +${b.items.length - 3}` : ""}
                     </td>
+                    <td>{b.patient_name || "-"}<div style={{ fontSize: "11px", color: "#64748b" }}>{b.patient_id}</div></td>
                     <td>{money(b.total_amount)}</td>
                     <td>{money(b.paid_amount)}</td>
                     <td style={{ color: b.due_amount > 0 ? "#b45309" : undefined, fontWeight: b.due_amount > 0 ? 700 : undefined }}>{money(b.due_amount)}</td>
@@ -476,14 +504,14 @@ export default function LabBillingPage({ setNotice, onNavigate, canWrite }: Prop
                       {canWrite && !b.is_cancelled && b.due_amount > 0 && (
                         <button type="button" className="billing-btn-table-outline" style={{ marginRight: "6px" }} onClick={() => openCollect(b)}>Collect due</button>
                       )}
-                      <button type="button" className="billing-btn-table-outline" onClick={() => printLabBill(b)}>Print</button>
+                      <button type="button" className="billing-btn-table-outline" onClick={() => printLabBill(b, mode)}>Print</button>
                     </td>
                   </tr>
                 ))}
               </tbody>
               <tfoot>
                 <tr style={{ fontWeight: 800 }}>
-                  <td colSpan={4}>Total ({bills.length} bill{bills.length === 1 ? "" : "s"})</td>
+                  <td colSpan={3}>Total ({bills.length} bill{bills.length === 1 ? "" : "s"})</td>
                   <td>{money(listTotals.billed)}</td><td>{money(listTotals.paid)}</td><td>{money(listTotals.due)}</td><td colSpan={3} />
                 </tr>
               </tfoot>

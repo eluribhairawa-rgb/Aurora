@@ -11,6 +11,7 @@ import { Modal } from "../components/ui";
 import { COUNTRY_CODE_RULES, parsePhoneInput, splitStoredPhone, toWhatsAppNumber, validateMobileByCountry } from "../lib/phone";
 import PhoneInput from "../components/PhoneInput";
 import DateCalendarPicker from "../components/DateCalendarPicker";
+import LabBillingPage from "./LabBillingPage";
 
 const COUNTRY_OPTIONS = Object.values(COUNTRY_CODE_RULES).map((r) => r.label);
 
@@ -62,6 +63,7 @@ const clampPainScore = (v: string): string => {
 };
 
 export default function AddPatientPage({ setNotice, onNavigate, onCreate }: Props) {
+  const [activeTab, setActiveTab] = useState<"registration" | "services">("registration");
   const [patientId, setPatientId] = useState<string | null>(null);
   const [nextUhid, setNextUhid] = useState<string>("");
   const [bookedAppointment, setBookedAppointment] = useState<{
@@ -1516,8 +1518,41 @@ export default function AddPatientPage({ setNotice, onNavigate, onCreate }: Prop
           HospAI
         </span>
         <span style={{ color: "#94a3b8" }}>/</span>
-        <span style={{ color: "#0f172a", fontWeight: 600 }}>Patient Registration</span>
+        <span style={{ color: "#0f172a", fontWeight: 600 }}>
+          {activeTab === "services" ? "Service Billing" : "Patient Registration"}
+        </span>
       </div>
+
+      {/* Page Tabs (inside Patient Registration, no extra sidebar module) */}
+      <div style={{ display: "flex", gap: 8, marginBottom: 18, flexWrap: "wrap", borderBottom: "1px solid #e2e8f0", paddingBottom: 12 }}>
+        {([
+          ["registration", "Patient Registration"],
+          ["services", "Service Billing"],
+        ] as const).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => setActiveTab(key)}
+            style={{
+              padding: "8px 18px",
+              borderRadius: 8,
+              border: activeTab === key ? "1.5px solid #1B3B5A" : "1px solid #cbd5e1",
+              background: activeTab === key ? "#1B3B5A" : "#ffffff",
+              color: activeTab === key ? "#ffffff" : "#334155",
+              fontSize: 13.5,
+              fontWeight: 700,
+              cursor: "pointer",
+            }}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {activeTab === "services" ? (
+        <LabBillingPage setNotice={setNotice} onNavigate={onNavigate} canWrite={true} mode="services" embedded={true} />
+      ) : (
+        <>
 
       {/* Main Page Title Row with Date Pill (No doctor badge) */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "22px", flexWrap: "wrap", gap: "12px" }}>
@@ -3490,6 +3525,8 @@ export default function AddPatientPage({ setNotice, onNavigate, onCreate }: Prop
             </div>
           </div>
         </Modal>
+      )}
+        </>
       )}
     </div>
   );

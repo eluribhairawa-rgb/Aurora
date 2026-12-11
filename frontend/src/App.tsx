@@ -422,7 +422,7 @@ const PAGE_SUBTITLES: Record<string, string> = {
   "reach-survey-templates": "Create survey questions and answer options.",
   "reach-whatsapp-templates": "Reusable WhatsApp messages for surveys, reminders and follow-ups.",
   "reach-survey-reports": "Detailed patient feedback reports and exports.",
-  "op-desk": "Manage doctors and outpatient schedules.",
+  "op-desk": "Manage doctor schedules, lab tests, and hospital services.",
   "doctor-prescription": "Create branded prescriptions with medicines, lab tests, advice, and follow-up.",
   "ip-admission": "Admit patient and request bed allocation.",
   "bed-management": "Monitor and allocate hospital beds.",
