@@ -10,6 +10,7 @@ import { describeFeeQuote, doctorsInDepartment, isDoctorUnavailable, useDoctorDi
 import { Modal } from "../components/ui";
 import { COUNTRY_CODE_RULES, parsePhoneInput, splitStoredPhone, toWhatsAppNumber, validateMobileByCountry } from "../lib/phone";
 import PhoneInput from "../components/PhoneInput";
+import DateCalendarPicker from "../components/DateCalendarPicker";
 
 const COUNTRY_OPTIONS = Object.values(COUNTRY_CODE_RULES).map((r) => r.label);
 
@@ -178,9 +179,11 @@ export default function AddPatientPage({ setNotice, onNavigate, onCreate }: Prop
     setNotice({ type: "info", message: "Cleared existing patient. Switched to New Patient Registration." });
   };
 
-  const fetchNextUhid = async () => {
+  const [registrationDate, setRegistrationDate] = useState(() => new Date().toLocaleDateString("en-CA"));
+
+  const fetchNextUhid = async (targetDate = registrationDate) => {
     try {
-      const data = await apiFetch<{ patient_id: string }>("/api/patients/next-id");
+      const data = await apiFetch<{ patient_id: string }>(`/api/patients/next-id?registration_date=${encodeURIComponent(targetDate)}`);
       if (data?.patient_id) {
         setNextUhid(data.patient_id);
       }
@@ -189,6 +192,11 @@ export default function AddPatientPage({ setNotice, onNavigate, onCreate }: Prop
       if ((err as { status?: number })?.status !== 401) console.warn("Could not fetch next UHID:", err);
     }
   };
+
+  useEffect(() => {
+    void fetchNextUhid(registrationDate);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [registrationDate]);
 
   // Personal information state
   const [firstName, setFirstName] = useState("");
@@ -586,6 +594,7 @@ export default function AddPatientPage({ setNotice, onNavigate, onCreate }: Prop
         // OP registrations carry no insurance; a value typed before switching visit type is not saved.
         insurance_provider: visitType !== "OP" ? insuranceProvider.trim() || undefined : undefined,
         insurance_policy_no: visitType !== "OP" ? policyNumber.trim() || undefined : undefined,
+        registration_date: registrationDate,
       };
 
       if (onCreate) {
@@ -718,7 +727,8 @@ export default function AddPatientPage({ setNotice, onNavigate, onCreate }: Prop
               doctor_name: "Emergency Duty Medical Officer",
               consultation_fee: 0,
               visit_type: "emergency",
-              appointment_date: new Date().toLocaleDateString("en-CA"), // local date; toISOString() is UTC (yesterday before 5:30 AM IST)
+              appointment_date: registrationDate,
+              allow_custom_date: true,
               payment_mode: "pending",
               status: "in-consultation",
               notes: `[EMERGENCY - ${emergencyTriage}] Attendant: ${emergencyAttendant || "N/A"}. Issue: ${emergencyComplaint || "Immediate triage required"}`,
@@ -874,7 +884,8 @@ export default function AddPatientPage({ setNotice, onNavigate, onCreate }: Prop
         fee_kind: appointmentType === "Review" ? "review" : "consultation",
         discount_percent: feeCalc.pct || undefined,
         visit_type: visitType === "IP" ? "ip" : "op",
-        appointment_date: new Date().toLocaleDateString("en-CA"), // local date; toISOString() is UTC (yesterday before 5:30 AM IST)
+        appointment_date: registrationDate,
+        allow_custom_date: true,
         payment_mode: paymentMode.toLowerCase(),
         status: "waiting",
         notes: visitType === "IP"
@@ -897,7 +908,7 @@ export default function AddPatientPage({ setNotice, onNavigate, onCreate }: Prop
         fee: feeCalc.net,
         discountPercent: feeCalc.pct,
         paymentMode,
-        date: new Date().toLocaleDateString("en-GB"),
+        date: new Date(`${registrationDate}T00:00:00`).toLocaleDateString("en-GB"),
       });
 
       setLastRegisteredPatient((prev) => ({
@@ -970,6 +981,242 @@ export default function AddPatientPage({ setNotice, onNavigate, onCreate }: Prop
     void fetchNextUhid();
   };
 
+  const handlePrintInvoice = async () => {
+    const uhid = patientId || lastRegisteredPatient?.patientId || "";
+    if (!uhid) {
+      setNotice({ type: "warning", message: "Please register a patient first before printing the invoice." });
+      return;
+    }
+
+    const pName = lastRegisteredPatient?.name || `${firstName.trim()} ${lastName.trim()}`.trim() || uhid;
+    const pAge = lastRegisteredPatient?.age || age || "";
+    const pGender = lastRegisteredPatient?.gender || gender || "";
+    const pPhone = lastRegisteredPatient?.phone || primaryPhone || "";
+    const doctor = bookedAppointment?.doctor || lastRegisteredPatient?.doctor || selectedDoctor || "Self";
+    const netFee = Number(bookedAppointment?.fee ?? lastRegisteredPatient?.fee ?? 0);
+    const discPct = Number(bookedAppointment?.discountPercent ?? lastRegisteredPatient?.discountPercent ?? 0);
+    const grossFee = discPct > 0 && discPct < 100 ? Math.round((netFee / (1 - discPct / 100)) * 100) / 100 : netFee;
+    const payMode = bookedAppointment?.paymentMode || lastRegisteredPatient?.paymentMode || paymentMode || "Cash";
+
+    let receiptNo = bookedAppointment?.appointmentId ? `PMT-${bookedAppointment.appointmentId}` : "—";
+    let receivedBy = "";
+    let payDateStr = new Date().toLocaleString("en-IN", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: true,
+    }).replace(/\bam\b/i, "AM").replace(/\bpm\b/i, "PM");
+
+    try {
+      const res = await apiFetch<any>(`/api/billing/patient-bills/${encodeURIComponent(uhid)}`);
+      const latestPay = (res?.recent_payments || [])[0];
+      if (latestPay) {
+        if (latestPay.receipt_no) receiptNo = String(latestPay.receipt_no);
+        if (latestPay.received_by) receivedBy = String(latestPay.received_by);
+        if (latestPay.created_at) {
+          const d = new Date(latestPay.created_at);
+          if (!isNaN(d.getTime())) {
+            payDateStr = d.toLocaleString("en-IN", {
+              day: "2-digit",
+              month: "short",
+              year: "numeric",
+              hour: "2-digit",
+              minute: "2-digit",
+              hour12: true,
+            }).replace(/\bam\b/i, "AM").replace(/\bpm\b/i, "PM");
+          }
+        }
+      }
+    } catch {
+      // Fallback to local booking data if billing lookup is unavailable
+    }
+
+    const esc = (v: unknown) =>
+      String(v ?? "—")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    const money = (v: number) =>
+      `₹${Number(v || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    const ageSex = `${pAge ? `${pAge} Y` : "—"} / ${pGender || "—"}`;
+    const visitDateStr = new Date(`${registrationDate}T00:00:00`).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+
+    const html = `
+      <html>
+        <head>
+          <title>Invoice - ${esc(pName)}</title>
+          <style>
+            @page { size: A4 portrait; margin: 14mm; }
+            * { box-sizing: border-box; }
+            body { margin: 0; font-family: Arial, Helvetica, sans-serif; color: #111827; background: #fff; font-size: 12px; }
+            .hospai-shared-report-row { display: none !important; }
+            .inv-meta {
+              display: grid;
+              grid-template-columns: repeat(3, 1fr);
+              border: 1px solid #cbd5e1;
+              margin-bottom: 16px;
+            }
+            .inv-meta-cell {
+              padding: 8px 12px;
+              border-bottom: 1px solid #e2e8f0;
+            }
+            .inv-meta-cell:nth-child(n+4) { border-bottom: none; }
+            .inv-meta-label { font-size: 10.5px; color: #64748b; margin-bottom: 2px; }
+            .inv-meta-val { font-size: 12.5px; font-weight: 700; color: #0f172a; }
+            table.inv-table { width: 100%; border-collapse: collapse; }
+            table.inv-table th {
+              background: #f1f5f9;
+              color: #0f172a;
+              font-size: 10.5px;
+              font-weight: 700;
+              text-transform: uppercase;
+              letter-spacing: 0.03em;
+              padding: 7px 10px;
+              text-align: left;
+              border-top: 1px solid #cbd5e1;
+              border-bottom: 1px solid #cbd5e1;
+            }
+            table.inv-table td {
+              padding: 7px 10px;
+              border-bottom: 1px solid #e2e8f0;
+              font-size: 12px;
+              color: #1e293b;
+            }
+            table.inv-table th.num, table.inv-table td.num { text-align: right; }
+            table.inv-table th.idx, table.inv-table td.idx { width: 42px; }
+            .inv-totals-wrap {
+              display: flex;
+              justify-content: flex-end;
+              margin-top: 8px;
+              margin-bottom: 16px;
+            }
+            .inv-totals { width: 280px; }
+            .inv-total-row {
+              display: flex;
+              justify-content: space-between;
+              padding: 5px 10px;
+              font-size: 12.5px;
+              color: #1e293b;
+            }
+            .inv-total-row.bold { font-weight: 700; color: #0f172a; }
+            .inv-total-row.balance {
+              border-top: 1.5px solid #0f172a;
+              margin-top: 4px;
+              padding-top: 7px;
+              font-weight: 700;
+              font-size: 13px;
+              color: #0f172a;
+            }
+            .inv-received-note {
+              font-size: 12px;
+              color: #1e293b;
+              margin: 8px 0 14px;
+            }
+            .inv-section-title {
+              font-size: 12.5px;
+              font-weight: 700;
+              color: #0f172a;
+              margin: 0 0 6px;
+            }
+            .inv-status-foot {
+              margin-top: 16px;
+              font-size: 11px;
+              color: #475569;
+            }
+          </style>
+        </head>
+        <body>
+          <div class="inv-meta">
+            <div class="inv-meta-cell">
+              <div class="inv-meta-label">Patient</div>
+              <div class="inv-meta-val">${esc(pName)}</div>
+            </div>
+            <div class="inv-meta-cell">
+              <div class="inv-meta-label">Patient ID</div>
+              <div class="inv-meta-val">${esc(uhid)}</div>
+            </div>
+            <div class="inv-meta-cell">
+              <div class="inv-meta-label">Age / Sex</div>
+              <div class="inv-meta-val">${esc(ageSex)}</div>
+            </div>
+            <div class="inv-meta-cell">
+              <div class="inv-meta-label">Visit date</div>
+              <div class="inv-meta-val">${esc(visitDateStr)}</div>
+            </div>
+            <div class="inv-meta-cell">
+              <div class="inv-meta-label">Referred by</div>
+              <div class="inv-meta-val">${esc(doctor)}</div>
+            </div>
+            <div class="inv-meta-cell">
+              <div class="inv-meta-label">Mobile</div>
+              <div class="inv-meta-val">${esc(pPhone || "—")}</div>
+            </div>
+          </div>
+
+          <table class="inv-table">
+            <thead>
+              <tr>
+                <th class="idx">#</th>
+                <th>DESCRIPTION</th>
+                <th class="num">AMOUNT</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td class="idx">1</td>
+                <td>Doctor Consultation</td>
+                <td class="num">${money(grossFee)}</td>
+              </tr>
+            </tbody>
+          </table>
+
+          <div class="inv-totals-wrap">
+            <div class="inv-totals">
+              <div class="inv-total-row"><span>Gross</span><span>${money(grossFee)}</span></div>
+              <div class="inv-total-row bold"><span>Net total</span><span>${money(netFee)}</span></div>
+              <div class="inv-total-row"><span>Received</span><span>${money(netFee)}</span></div>
+              <div class="inv-total-row balance"><span>Balance due</span><span>${money(0)}</span></div>
+            </div>
+          </div>
+
+          <div class="inv-received-note">
+            <strong>Amount received:</strong> ${money(netFee)} by ${esc(payMode)}${receivedBy ? ` · received by ${esc(receivedBy)}` : ""}
+          </div>
+
+          <div class="inv-section-title">Payments</div>
+          <table class="inv-table">
+            <thead>
+              <tr>
+                <th>RECEIPT</th>
+                <th>DATE</th>
+                <th>METHOD</th>
+                <th>REFERENCE</th>
+                <th class="num">AMOUNT</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>${esc(receiptNo)}</strong></td>
+                <td>${esc(payDateStr)}</td>
+                <td>${esc(payMode)}</td>
+                <td>—</td>
+                <td class="num">${money(netFee)}</td>
+              </tr>
+            </tbody>
+          </table>
+
+          <div class="inv-status-foot">
+            Status: <strong>PAID</strong> · This is a computer-generated document.
+          </div>
+        </body>
+      </html>
+    `;
+    printViaIframe(html);
+  };
+
   const handlePrintSlip = () => {
     const target = lastRegisteredPatient || (patientId ? {
       patientId,
@@ -1004,13 +1251,14 @@ export default function AddPatientPage({ setNotice, onNavigate, onCreate }: Prop
     }
     const tokenPart = bookedAppointment?.tokenNo || target.tokenNo;
     const slipHtml = `
+      <title>OP Slip</title>
       <div style="font-family: Arial, sans-serif; max-width: 480px; margin: 20px auto; padding: 24px; border: 2px solid #1B3B5A; border-radius: 8px;">
         <div style="text-align: center; border-bottom: 2px solid #1B3B5A; padding-bottom: 12px; margin-bottom: 16px;">
           <h2 style="margin: 0; color: #16324a;">${escapeBrandText(brandTitle())}</h2>
           <div style="font-size: 11px; color: #64748b; margin-top: 2px;">Patient Registration & Token Slip</div>
         </div>
         <div style="font-size: 13px; line-height: 1.8; color: #1e293b; margin-bottom: 16px;">
-          <div style="background: #f0fdfa; border: 1px solid #ccfbf1; padding: 8px 12px; border-radius: 6px; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center;">
+          <div style="background: #f0fdfa; border: 1px solid #ccfbf1; padding: 8px 12px; border-radius: 6px; margin-bottom: 10px; display: flex; justify-content: flex-start; gap: 6px; align-items: center;">
             <strong>UHID:</strong> <span style="font-size: 16px; font-weight: 800; color: #1B3B5A; font-family: monospace;">${target.patientId}</span>
           </div>
           ${tokenPart ? `
@@ -1030,19 +1278,6 @@ export default function AddPatientPage({ setNotice, onNavigate, onCreate }: Prop
             <div><strong>Consultation Fee${(target as any).discountPercent ? ` (after ${(target as any).discountPercent}% discount)` : ""}:</strong> ₹ ${target.fee ?? feeCalc.net} (${target.paymentMode || paymentMode})</div>
           ` : ""}
         </div>
-        ${target.visitType === "OP" || target.visitType === "IP" ? (() => {
-          const v = (target as any).vitals || {};
-          const cc = escapeBrandText(String((target as any).chiefComplaint || "").trim());
-          const val = (x?: string) => (x && String(x).trim() ? escapeBrandText(String(x).trim()) : "—");
-          return `
-        <div style="font-size: 12.5px; color: #1e293b; margin-bottom: 14px; border: 1px solid #ccfbf1; border-radius: 6px; padding: 8px 12px;">
-          <div style="font-size: 11px; font-weight: 700; color: #1B3B5A; letter-spacing: 0.5px; margin-bottom: 4px;">VITALS</div>
-          <div>BP: <strong>${val(v.bp)}</strong> mmHg &nbsp; Pulse: <strong>${val(v.pulse)}</strong> bpm &nbsp; Temp: <strong>${val(v.temperature)}</strong> °F &nbsp; Weight: <strong>${val(v.weight)}</strong> kg &nbsp; SpO₂: <strong>${val(v.spo2)}</strong> %</div>
-          ${(v.respiratory_rate || v.height || v.pain_score || v.blood_sugar) ? `<div style="margin-top: 3px;">${v.respiratory_rate ? `RR: <strong>${val(v.respiratory_rate)}</strong> /min &nbsp; ` : ""}${v.height ? `Height: <strong>${val(v.height)}</strong> cm &nbsp; ` : ""}${v.pain_score ? `Pain: <strong>${val(v.pain_score)}</strong>/10 &nbsp; ` : ""}${v.blood_sugar ? `Blood Glucose: <strong>${val(v.blood_sugar)}</strong> mg/dL` : ""}</div>` : ""}
-          <div style="font-size: 11px; font-weight: 700; color: #1B3B5A; letter-spacing: 0.5px; margin: 8px 0 4px;">DIAGNOSIS / CHIEF COMPLAINT</div>
-          <div>${cc || "—"}</div>
-        </div>`;
-        })() : ""}
         <div style="text-align: center; font-size: 11px; color: #64748b; border-top: 1px dashed #cbd5e1; padding-top: 8px;">
           Please present this slip at the Consultation Desk or Admission Counter.
         </div>
@@ -1295,26 +1530,12 @@ export default function AddPatientPage({ setNotice, onNavigate, onCreate }: Prop
           </p>
         </div>
 
-        {/* Date chip exactly matching screenshot */}
-        <div
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: "8px",
-            background: "#ffffff",
-            border: "1px solid #cbd5e1",
-            borderRadius: "8px",
-            padding: "8px 14px",
-            fontSize: "13px",
-            fontWeight: 600,
-            color: "#1e293b",
-            boxShadow: "0 1px 2px rgba(0,0,0,0.04)",
-          }}
-        >
-          <span style={{ fontSize: "15px" }}>📅</span>
-          <span>{todayFormatted}</span>
-          <span style={{ fontSize: "10px", color: "#64748b", marginLeft: "2px" }}>▾</span>
-        </div>
+        {/* Interactive Registration Date Picker */}
+        <DateCalendarPicker
+          variant="pill"
+          value={registrationDate}
+          onChange={setRegistrationDate}
+        />
       </div>
 
       {duplicateInfo && (
@@ -1456,7 +1677,7 @@ export default function AddPatientPage({ setNotice, onNavigate, onCreate }: Prop
                       void handleSearchExistingPatients();
                     }
                   }}
-                  placeholder="Enter Patient Name, UHID (e.g. PAT-2026...), or Mobile Number..."
+                  placeholder="Enter Patient Name, UHID (e.g. AWHC0001), or Mobile Number..."
                   className="pharmacy-rx-search-input"
                   style={{
                     width: "100%",
@@ -1984,22 +2205,6 @@ export default function AddPatientPage({ setNotice, onNavigate, onCreate }: Prop
             <div style={{ display: "flex", gap: "8px" }}>
               <button
                 type="button"
-                onClick={handlePrintSlip}
-                style={{
-                  padding: "6px 14px",
-                  fontSize: "12.5px",
-                  fontWeight: 600,
-                  color: "#065f46",
-                  background: "#ffffff",
-                  border: "1px solid #6ee7b7",
-                  borderRadius: "6px",
-                  cursor: "pointer",
-                }}
-              >
-                🖨️ Print Slip
-              </button>
-              <button
-                type="button"
                 onClick={handlePrintPrescription}
                 style={{
                   padding: "6px 14px",
@@ -2306,128 +2511,82 @@ export default function AddPatientPage({ setNotice, onNavigate, onCreate }: Prop
         </div>
         )}
 
+        {/* Patient Details Actions */}
+        <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: "12px", borderTop: "1px solid #f1f5f9", paddingTop: "18px", marginTop: "6px" }}>
+          {patientId && (
+            <span style={{ fontSize: "13px", color: "#0f766e", fontWeight: 700, marginRight: "auto" }}>
+              ✓ Patient registered with UHID: <strong>{patientId}</strong>. Proceed below to Step 3 to book appointment.
+            </span>
+          )}
+          <button
+            type="button"
+            className="pharmacy-btn-teal"
+            style={{
+              padding: "10px 24px",
+              fontSize: "14px",
+              fontWeight: 700,
+              borderRadius: "8px",
+              background: patientId ? "#10b981" : "#1B3B5A",
+              color: "#ffffff",
+              border: "none",
+              cursor: registering ? "not-allowed" : "pointer",
+              boxShadow: "0 1px 3px rgba(0,0,0,0.1)",
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "8px",
+            }}
+            disabled={registering}
+            onClick={() => void handleRegisterPatient()}
+          >
+            {registering ? "Registering…" : patientId ? `✓ Patient Registered (${patientId})` : "Register Patient"}
+          </button>
+          {patientId && (
+            <button
+              type="button"
+              style={{
+                padding: "10px 18px",
+                fontSize: "13.5px",
+                fontWeight: 600,
+                borderRadius: "8px",
+                background: "#0284c7",
+                color: "#ffffff",
+                border: "none",
+                cursor: "pointer",
+              }}
+              onClick={() => {
+                resetPatientDetailsForm();
+                setPatientId("");
+                setSelectedDoctor("");
+                setNotice({ type: "info", message: "Form cleared for next patient registration." });
+                void fetchNextUhid();
+              }}
+            >
+              + Register Next Patient
+            </button>
+          )}
+          <button
+            type="button"
+            style={{
+              padding: "10px 20px",
+              fontSize: "13.5px",
+              fontWeight: 600,
+              borderRadius: "8px",
+              background: "#e2e8f0",
+              color: "#334155",
+              border: "none",
+              cursor: "pointer",
+            }}
+            onClick={handleClear}
+          >
+            Clear
+          </button>
+        </div>
+
       </div>
 
       {/* ======================================================== */}
       {/* SECTION 3: Visit Specific Section (OP / IP / Emergency) */}
       {/* ======================================================== */}
-
-      {(visitType === "OP" || visitType === "IP") && (
-        <div style={{ background: "#ffffff", border: "1px solid #e2e8f0", borderRadius: "12px", padding: "20px 28px", marginBottom: "24px" }}>
-          <label style={{ fontSize: "12.5px", fontWeight: 600, color: "#334155", display: "block", marginBottom: "6px" }}>
-            Symptoms / Chief Complaint
-          </label>
-          <textarea
-            value={symptoms}
-            onChange={(e) => setSymptoms(e.target.value)}
-            placeholder="Describe the patient's presenting symptoms / reason for visit"
-            rows={3}
-            className="pharmacy-rx-search-input"
-            style={{ padding: "10px 14px", borderRadius: "8px", border: "1px solid #cbd5e1", width: "100%", boxSizing: "border-box", resize: "vertical", fontFamily: "inherit", marginBottom: "18px" }}
-          />
-
-          <label style={{ fontSize: "12.5px", fontWeight: 600, color: "#334155", display: "block", marginBottom: "8px" }}>
-            Vitals (optional)
-          </label>
-          <div className="resp-grid-4">
-            {[
-              { label: "BP", value: vitalsBp, set: (v: string) => setVitalsBp(v.replace(/[^0-9/]/g, "").slice(0, 7)), placeholder: "120/80" },
-              { label: "Pulse (bpm)", value: vitalsPulse, set: (v: string) => setVitalsPulse(v.replace(/\D/g, "").slice(0, 3)), placeholder: "72" },
-              { label: "Temp (°F)", value: vitalsTemp, set: (v: string) => setVitalsTemp(v.replace(/[^0-9.]/g, "").slice(0, 5)), placeholder: "98.6" },
-              { label: "SpO2 (%)", value: vitalsSpo2, set: (v: string) => setVitalsSpo2(v.replace(/\D/g, "").slice(0, 3)), placeholder: "98" },
-              { label: "Resp. Rate", value: vitalsRespRate, set: (v: string) => setVitalsRespRate(v.replace(/\D/g, "").slice(0, 3)), placeholder: "/min" },
-              { label: "Height (cm)", value: vitalsHeight, set: (v: string) => setVitalsHeight(v.replace(/[^0-9.]/g, "").slice(0, 5)), placeholder: "170" },
-              { label: "Weight (kg)", value: vitalsWeight, set: (v: string) => setVitalsWeight(v.replace(/[^0-9.]/g, "").slice(0, 5)), placeholder: "65" },
-              { label: "Pain (0-10)", value: vitalsPainScore, set: (v: string) => setVitalsPainScore(clampPainScore(v)), placeholder: "0-10" },
-              { label: "Blood Glucose", value: vitalsBloodSugar, set: (v: string) => setVitalsBloodSugar(v.replace(/\D/g, "").slice(0, 4)), placeholder: "mg/dL" },
-            ].map((f) => (
-              <div key={f.label}>
-                <label style={{ fontSize: "11px", color: "#64748b", display: "block", marginBottom: "4px" }}>{f.label}</label>
-                <input
-                  type="text"
-                  value={f.value}
-                  onChange={(e) => f.set(e.target.value)}
-                  placeholder={f.placeholder}
-                  className="pharmacy-rx-search-input"
-                  style={{ height: "38px", padding: "0 10px", borderRadius: "8px", border: "1px solid #cbd5e1", width: "100%", boxSizing: "border-box", fontSize: "13px" }}
-                />
-              </div>
-            ))}
-          </div>
-
-          {/* Bottom Actions -- placed after Symptoms/Vitals so the submit
-              buttons come after the clinical fields, not before them. */}
-          <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: "12px", borderTop: "1px solid #f1f5f9", paddingTop: "18px", marginTop: "18px" }}>
-            {patientId && (
-              <span style={{ fontSize: "13px", color: "#0f766e", fontWeight: 700, marginRight: "auto" }}>
-                ✓ Patient registered with UHID: <strong>{patientId}</strong>. Proceed below to Step 3 to book appointment.
-              </span>
-            )}
-            <button
-              type="button"
-              className="pharmacy-btn-teal"
-              style={{
-                padding: "10px 24px",
-                fontSize: "14px",
-                fontWeight: 700,
-                borderRadius: "8px",
-                background: patientId ? "#10b981" : "#1B3B5A",
-                color: "#ffffff",
-                border: "none",
-                cursor: registering ? "not-allowed" : "pointer",
-                boxShadow: "0 1px 3px rgba(0,0,0,0.1)",
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "8px",
-              }}
-              disabled={registering}
-              onClick={() => void handleRegisterPatient()}
-            >
-              {registering ? "Registering…" : patientId ? `✓ Patient Registered (${patientId})` : "Register Patient"}
-            </button>
-            {patientId && (
-              <button
-                type="button"
-                style={{
-                  padding: "10px 18px",
-                  fontSize: "13.5px",
-                  fontWeight: 600,
-                  borderRadius: "8px",
-                  background: "#0284c7",
-                  color: "#ffffff",
-                  border: "none",
-                  cursor: "pointer",
-                }}
-                onClick={() => {
-                  resetPatientDetailsForm();
-                  setPatientId("");
-                  setSelectedDoctor("");
-                  setNotice({ type: "info", message: "Form cleared for next patient registration." });
-                  void fetchNextUhid();
-                }}
-              >
-                + Register Next Patient
-              </button>
-            )}
-            <button
-              type="button"
-              style={{
-                padding: "10px 20px",
-                fontSize: "13.5px",
-                fontWeight: 600,
-                borderRadius: "8px",
-                background: "#e2e8f0",
-                color: "#334155",
-                border: "none",
-                cursor: "pointer",
-              }}
-              onClick={handleClear}
-            >
-              Clear
-            </button>
-          </div>
-        </div>
-      )}
 
       {/* FLOW A: Outpatient (OP) -> Doctor Consultation & Queue Appointment */}
       {visitType === "OP" && (
@@ -2526,9 +2685,8 @@ export default function AddPatientPage({ setNotice, onNavigate, onCreate }: Prop
               <div style={{ display: "flex", justifyContent: "center", gap: "12px", flexWrap: "wrap" }}>
                 <button
                   type="button"
-                  className="pharmacy-btn-teal"
                   style={{
-                    padding: "10px 22px",
+                    padding: "10px 20px",
                     fontSize: "14px",
                     fontWeight: 700,
                     borderRadius: "8px",
@@ -2540,9 +2698,9 @@ export default function AddPatientPage({ setNotice, onNavigate, onCreate }: Prop
                     alignItems: "center",
                     gap: "8px",
                   }}
-                  onClick={handlePrintSlip}
+                  onClick={() => void handlePrintInvoice()}
                 >
-                  🖨 Print Token & Slip
+                  🖨 Print Invoice
                 </button>
 
                 <button
@@ -2906,14 +3064,6 @@ export default function AddPatientPage({ setNotice, onNavigate, onCreate }: Prop
                 </button>
                 <button
                   type="button"
-                  className="btn-clear-outlined"
-                  style={{ padding: "10px 18px", fontSize: "13px", fontWeight: 700, borderRadius: "8px" }}
-                  onClick={handlePrintSlip}
-                >
-                  Print Slip
-                </button>
-                <button
-                  type="button"
                   style={{
                     padding: "10px 18px",
                     fontSize: "13px",
@@ -3161,14 +3311,6 @@ export default function AddPatientPage({ setNotice, onNavigate, onCreate }: Prop
               onClick={() => void handleRegisterPatient()}
             >
               {registering ? "Processing…" : "Register Emergency Patient 🚨"}
-            </button>
-            <button
-              type="button"
-              className="btn-clear-outlined"
-              style={{ padding: "10px 18px", fontSize: "13px", fontWeight: 700, borderRadius: "8px" }}
-              onClick={handlePrintSlip}
-            >
-              Print Slip
             </button>
             <button
               type="button"

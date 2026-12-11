@@ -180,7 +180,7 @@ def appointments_create(request: Request, payload: dict = Body(...), db: Session
     payload["fee_kind"] = fee_kind
 
     appointment_date_str = str(payload.get("appointment_date") or "")
-    if appointment_date_str:
+    if appointment_date_str and not payload.get("allow_custom_date"):
         try:
             app_date_str = appointment_date_str.split("T")[0].split(" ")[0]
             if app_date_str < datetime.now().strftime("%Y-%m-%d"):

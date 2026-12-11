@@ -479,6 +479,10 @@ export default function DoctorPrescriptionPage({ setNotice, onOpenPatient, onNav
   const [vitalsTemp, setVitalsTemp] = useState("");
   const [vitalsWeight, setVitalsWeight] = useState("");
   const [vitalsSpo2, setVitalsSpo2] = useState("");
+  const [vitalsRespRate, setVitalsRespRate] = useState("");
+  const [vitalsHeight, setVitalsHeight] = useState("");
+  const [vitalsPainScore, setVitalsPainScore] = useState("");
+  const [vitalsBloodSugar, setVitalsBloodSugar] = useState("");
   const [loadingVitals, setLoadingVitals] = useState(false);
   const [latestVitalsRecord, setLatestVitalsRecord] = useState<{
     id?: number;
@@ -1013,6 +1017,21 @@ export default function DoctorPrescriptionPage({ setNotice, onOpenPatient, onNav
           const sStr = String(latest.spo2).trim();
           setVitalsSpo2(sStr.includes("%") ? sStr : `${sStr}%`);
         }
+        if (latest.respiratory_rate !== null && latest.respiratory_rate !== undefined && String(latest.respiratory_rate).trim() !== "") {
+          const rStr = String(latest.respiratory_rate).trim();
+          setVitalsRespRate(rStr.toLowerCase().includes("/min") ? rStr : `${rStr} /min`);
+        }
+        if (latest.height !== null && latest.height !== undefined && String(latest.height).trim() !== "") {
+          const hStr = String(latest.height).trim();
+          setVitalsHeight(hStr.toLowerCase().includes("cm") ? hStr : `${hStr} cm`);
+        }
+        if (latest.pain_score !== null && latest.pain_score !== undefined && String(latest.pain_score).trim() !== "") {
+          setVitalsPainScore(String(latest.pain_score).trim());
+        }
+        if (latest.blood_sugar !== null && latest.blood_sugar !== undefined && String(latest.blood_sugar).trim() !== "") {
+          const gStr = String(latest.blood_sugar).trim();
+          setVitalsBloodSugar(gStr.toLowerCase().includes("mg/dl") ? gStr : `${gStr} mg/dL`);
+        }
 
         if (forceNotification) {
           setNotice({
@@ -1135,6 +1154,27 @@ export default function DoctorPrescriptionPage({ setNotice, onOpenPatient, onNav
   // After a reload the visit is still "In Consultation" on the server; reopen it once so the
   // doctor does not have to find and re-select the patient.
   const restoredConsultation = useRef(false);
+  useEffect(() => {
+    const targetUhid = (localStorage.getItem("hospai_rx_target_uhid") || "").trim();
+    if (!targetUhid) return;
+    localStorage.removeItem("hospai_rx_target_uhid");
+    restoredConsultation.current = true;
+    (async () => {
+      try {
+        const res = await apiFetch<{ patients?: any[] }>(`/api/patients?q=${encodeURIComponent(targetUhid)}`);
+        const match = (res?.patients || []).find(
+          (p: any) => String(p.patient_id || p.id || "").toLowerCase() === targetUhid.toLowerCase()
+        ) || res?.patients?.[0];
+        if (match) {
+          await handlePickSearchedPatient(match);
+        }
+      } catch {
+        // silent fallback
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   useEffect(() => {
     if (restoredConsultation.current || activeQueueItem || !queue.length) return;
     const mine = queue.filter((q) => q.status === "In Consultation"
@@ -1298,6 +1338,10 @@ export default function DoctorPrescriptionPage({ setNotice, onOpenPatient, onNav
     setVitalsTemp("");
     setVitalsWeight("");
     setVitalsSpo2("");
+    setVitalsRespRate("");
+    setVitalsHeight("");
+    setVitalsPainScore("");
+    setVitalsBloodSugar("");
     setLoadingVitals(false);
     setLatestVitalsRecord(null);
     setVitalsSourceUhid("");
@@ -1387,6 +1431,10 @@ export default function DoctorPrescriptionPage({ setNotice, onOpenPatient, onNav
           temperature: vitalsTemp ? parseFloat(vitalsTemp.replace(/[^0-9.]/g, "")) || undefined : undefined,
           weight: vitalsWeight ? parseFloat(vitalsWeight.replace(/[^0-9.]/g, "")) || undefined : undefined,
           spo2: vitalsSpo2 ? parseFloat(vitalsSpo2.replace(/[^0-9.]/g, "")) || undefined : undefined,
+          respiratory_rate: vitalsRespRate ? parseInt(vitalsRespRate.replace(/[^0-9]/g, ""), 10) || undefined : undefined,
+          height: vitalsHeight ? parseFloat(vitalsHeight.replace(/[^0-9.]/g, "")) || undefined : undefined,
+          pain_score: vitalsPainScore ? parseInt(vitalsPainScore.replace(/[^0-9]/g, ""), 10) : undefined,
+          blood_sugar: vitalsBloodSugar ? parseInt(vitalsBloodSugar.replace(/[^0-9]/g, ""), 10) || undefined : undefined,
         },
       };
 
@@ -1508,6 +1556,10 @@ export default function DoctorPrescriptionPage({ setNotice, onOpenPatient, onNav
           temperature: vitalsTemp ? parseFloat(vitalsTemp.replace(/[^0-9.]/g, "")) || undefined : undefined,
           weight: vitalsWeight ? parseFloat(vitalsWeight.replace(/[^0-9.]/g, "")) || undefined : undefined,
           spo2: vitalsSpo2 ? parseFloat(vitalsSpo2.replace(/[^0-9.]/g, "")) || undefined : undefined,
+          respiratory_rate: vitalsRespRate ? parseInt(vitalsRespRate.replace(/[^0-9]/g, ""), 10) || undefined : undefined,
+          height: vitalsHeight ? parseFloat(vitalsHeight.replace(/[^0-9.]/g, "")) || undefined : undefined,
+          pain_score: vitalsPainScore ? parseInt(vitalsPainScore.replace(/[^0-9]/g, ""), 10) : undefined,
+          blood_sugar: vitalsBloodSugar ? parseInt(vitalsBloodSugar.replace(/[^0-9]/g, ""), 10) || undefined : undefined,
         },
       };
 
@@ -2507,7 +2559,7 @@ export default function DoctorPrescriptionPage({ setNotice, onOpenPatient, onNav
               <input
                 type="text"
                 aria-label="Lookup registered patient"
-                placeholder="Type registered UHID (e.g. 0001, PAT-2026...), Name, or Phone..."
+                placeholder="Type registered UHID (e.g. 0001, AWHC0001), Name, or Phone..."
                 value={patientSearchTerm}
                 onChange={(e) => handleLiveSearchRegistered(e.target.value)}
                 className="doctor-rx-input"
@@ -2613,7 +2665,7 @@ export default function DoctorPrescriptionPage({ setNotice, onOpenPatient, onNav
                       void handlePickSearchedPatient(exact);
                     }
                   }}
-                  placeholder="e.g. 0001 or PAT-2026..."
+                  placeholder="e.g. 0001 or AWHC0001"
                   autoComplete="off"
                 />
                 {/* Autocomplete dropdown for UHID */}
@@ -2888,6 +2940,50 @@ export default function DoctorPrescriptionPage({ setNotice, onOpenPatient, onNav
                   value={vitalsSpo2}
                   onChange={(e) => setVitalsSpo2(e.target.value)}
                   placeholder="e.g. 99%"
+                />
+              </div>
+              <div className="doctor-rx-field">
+                <label style={{ fontSize: "11px" }}>Resp. Rate (/min)</label>
+                <input
+                  type="text"
+                  className="doctor-rx-input"
+                  style={{ fontSize: "12px", padding: "6px 8px" }}
+                  value={vitalsRespRate}
+                  onChange={(e) => setVitalsRespRate(e.target.value)}
+                  placeholder="e.g. 16 /min"
+                />
+              </div>
+              <div className="doctor-rx-field">
+                <label style={{ fontSize: "11px" }}>Height (cm)</label>
+                <input
+                  type="text"
+                  className="doctor-rx-input"
+                  style={{ fontSize: "12px", padding: "6px 8px" }}
+                  value={vitalsHeight}
+                  onChange={(e) => setVitalsHeight(e.target.value)}
+                  placeholder="e.g. 170 cm"
+                />
+              </div>
+              <div className="doctor-rx-field">
+                <label style={{ fontSize: "11px" }}>Pain (0-10)</label>
+                <input
+                  type="text"
+                  className="doctor-rx-input"
+                  style={{ fontSize: "12px", padding: "6px 8px" }}
+                  value={vitalsPainScore}
+                  onChange={(e) => setVitalsPainScore(e.target.value)}
+                  placeholder="e.g. 0-10"
+                />
+              </div>
+              <div className="doctor-rx-field">
+                <label style={{ fontSize: "11px" }}>Blood Glucose</label>
+                <input
+                  type="text"
+                  className="doctor-rx-input"
+                  style={{ fontSize: "12px", padding: "6px 8px" }}
+                  value={vitalsBloodSugar}
+                  onChange={(e) => setVitalsBloodSugar(e.target.value)}
+                  placeholder="e.g. 100 mg/dL"
                 />
               </div>
             </div>
@@ -3309,7 +3405,7 @@ export default function DoctorPrescriptionPage({ setNotice, onOpenPatient, onNav
             doctorName,
             department,
             diagnosis,
-            vitals: { bp: vitalsBp, pulse: vitalsPulse, temp: vitalsTemp, weight: vitalsWeight, spo2: vitalsSpo2 },
+            vitals: { bp: vitalsBp, pulse: vitalsPulse, temp: vitalsTemp, weight: vitalsWeight, spo2: vitalsSpo2, respRate: vitalsRespRate, height: vitalsHeight, painScore: vitalsPainScore, bloodSugar: vitalsBloodSugar },
             labs: { fbs: labFbs, ppbs: labPpbs, hba1c: labHba1c, tchol: labTchol, ldl: labLdl, tgl: labTgl, vitd: labVitd },
             medicines,
             labTests,
@@ -3755,7 +3851,7 @@ export default function DoctorPrescriptionPage({ setNotice, onOpenPatient, onNav
               <div style={{ position: "relative", flex: 1 }}>
                 <input
                   type="text"
-                  placeholder="Search by UHID (e.g. 0001, PAT-2026...), Patient Name, or Mobile Number..."
+                  placeholder="Search by UHID (e.g. 0001, AWHC0001), Patient Name, or Mobile Number..."
                   value={directorySearch}
                   onChange={(e) => setDirectorySearch(e.target.value)}
                   autoFocus

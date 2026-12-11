@@ -254,7 +254,7 @@ export default function BrandingPage({ setNotice }: Props) {
                 e.stopPropagation();
               }
             }}
-            placeholder="e.g. Sunrise Multispeciality Hospital"
+            placeholder="e.g. Hospital name"
             style={{ resize: "vertical", minHeight: 64, fontFamily: "inherit" }}
           />
 

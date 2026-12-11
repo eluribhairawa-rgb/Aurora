@@ -476,17 +476,35 @@ export default function PatientsPage({
                   <TableCell>{patient.phone || "-"}</TableCell>
                   <TableCell>{createdAt}</TableCell>
                   <TableCell className="row-actions">
-                    <Button
-                      variant={expanded ? "primary" : "secondary"}
-                      size="sm"
-                      className="hosp-patient-view-btn"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onSelect(expanded ? null : patient);
-                      }}
-                    >
-                      {expanded ? "Hide" : "View"}
-                    </Button>
+                    <div style={{ display: "inline-flex", gap: "6px", alignItems: "center" }}>
+                      <Button
+                        variant={expanded ? "primary" : "secondary"}
+                        size="sm"
+                        className="hosp-patient-view-btn"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onSelect(expanded ? null : patient);
+                        }}
+                      >
+                        {expanded ? "Hide" : "View"}
+                      </Button>
+                      {canDelete && (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          style={{ color: "#dc2626", borderColor: "#fecaca", background: "#fef2f2", fontWeight: 600 }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setDeleteTarget({
+                              patientId: patient.patient_id,
+                              label: [patient.name, patient.middle_name, patient.last_name].filter(Boolean).join(" ") || patient.patient_id,
+                            });
+                          }}
+                        >
+                          Delete
+                        </Button>
+                      )}
+                    </div>
                   </TableCell>
                 </TableRow>
                 {expanded && (
@@ -591,7 +609,7 @@ export default function PatientsPage({
         title="Delete patient record?"
         description={
           deleteTarget
-            ? `This will permanently remove ${deleteTarget.label}. This action cannot be undone.`
+            ? `This will permanently delete ${deleteTarget.label} and all related records across all modules (appointments, bills, payments, vitals, prescriptions, admissions, lab & pharmacy data). This action cannot be undone.`
             : "This action cannot be undone."
         }
         confirmLabel="Delete Patient"

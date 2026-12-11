@@ -1696,7 +1696,7 @@ export default function PharmacyOpDispense({ setNotice, onNavigate }: Props) {
                   </p>
                   <PatientSearchPicker
                     onSelect={(patient) => setSelectedPatient(patient)}
-                    placeholder="Enter UHID (e.g. HOSP-1001), Name, or Mobile..."
+                    placeholder="Enter UHID (e.g. AWHC0001), Name, or Mobile..."
                   />
                 </div>
               ) : (

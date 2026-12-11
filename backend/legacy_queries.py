@@ -712,36 +712,75 @@ def _next_period_based_uhid_suffix(used_suffixes, dt):
 
 
 
-def generate_patient_id(db, hospital_id=None):
-    """Generate date-prefixed sequential patient IDs per hospital.
+def _resolve_custom_timestamp(date_str):
+    """Combine a YYYY-MM-DD string with the current IST time into a timezone-aware datetime, or return None."""
+    if not date_str:
+        return None
+    day_part = str(date_str).strip().split("T")[0].split(" ")[0]
+    try:
+        d = datetime.strptime(day_part, "%Y-%m-%d").date()
+    except ValueError:
+        return None
+    now_ist = current_ist_datetime()
+    return datetime.combine(d, now_ist.time(), tzinfo=IST_TIMEZONE)
 
-    Required desktop format:
-    PAT-YYYYMMDD-0001, PAT-YYYYMMDD-0002, PAT-YYYYMMDD-0003 ...
 
-    The last 4 digits are the client-facing sequence and always start at
-    0001 for a clean database. Existing legacy IDs are respected so the next
-    generated ID stays unique and does not overwrite client data.
+def generate_patient_id(db, hospital_id=None, target_date=None, reserve=False):
+    """Generate sequential non-repeating patient IDs in AWHC0001 format.
+
+    Starts from AWHC0001 and strictly increments without ever duplicating or
+    reusing a previously issued ID (even after deletion).
+    When reserve=True (during POST /patients), atomically advances the
+    persisted sequence counter under an advisory lock.
     """
     scoped_hospital_id = hospital_id or resolve_hospital_id(db)
-    today = current_ist_datetime().strftime("%Y%m%d")
     with get_connection(db) as conn:
         cursor = conn.cursor()
         cursor.execute(
-            "SELECT patient_id FROM patients WHERE hospital_id = ?",
+            """
+            CREATE TABLE IF NOT EXISTS uhid_sequences (
+                hospital_id INTEGER PRIMARY KEY,
+                last_seq INTEGER NOT NULL DEFAULT 0
+            )
+            """
+        )
+        if reserve:
+            cursor.execute("SELECT pg_advisory_xact_lock(?)", (8842100 + int(scoped_hospital_id),))
+
+        cursor.execute(
+            "SELECT last_seq FROM uhid_sequences WHERE hospital_id = ?",
             (scoped_hospital_id,),
         )
-        used_numbers = set()
+        seq_row = cursor.fetchone()
+        last_seq = int(seq_row["last_seq"] if hasattr(seq_row, "keys") else seq_row[0]) if seq_row else 0
+
+        cursor.execute("SELECT patient_id FROM patients")
+        used_ids = set()
+        max_awhc = 0
         for row in cursor.fetchall():
-            value = row["patient_id"] if hasattr(row, "keys") else row[0]
-            suffix = _extract_uhid_suffix(value)
-            if suffix is not None:
-                used_numbers.add(int(suffix))
-        next_number = 1
-        while next_number in used_numbers:
+            val = str(row["patient_id"] if hasattr(row, "keys") else row[0] or "").strip()
+            if val:
+                used_ids.add(val.upper())
+                if val.upper().startswith("AWHC") and val[4:].isdigit():
+                    max_awhc = max(max_awhc, int(val[4:]))
+
+        next_number = max(last_seq, max_awhc) + 1
+        candidate = f"AWHC{next_number:04d}"
+        while candidate.upper() in used_ids:
             next_number += 1
-        if next_number > 9999:
-            raise RuntimeError("UHID last-4 sequence exhausted. Please archive old data or widen the UHID suffix length.")
-        return f"PAT-{today}-{next_number:04d}"
+            candidate = f"AWHC{next_number:04d}"
+
+        if reserve:
+            cursor.execute(
+                """
+                INSERT INTO uhid_sequences (hospital_id, last_seq)
+                VALUES (?, ?)
+                ON CONFLICT (hospital_id) DO UPDATE SET last_seq = GREATEST(uhid_sequences.last_seq, EXCLUDED.last_seq)
+                """,
+                (scoped_hospital_id, next_number),
+            )
+            conn.commit()
+        return candidate
 
 
 
@@ -807,9 +846,49 @@ def get_patient_by_phone(db, phone, hospital_id=None):
 
 def add_patient(db, data, hospital_id=None):
     scoped_hospital_id = hospital_id or data.get("hospital_id") or resolve_hospital_id(db)
-    
+    custom_ts = _resolve_custom_timestamp(data.get("registration_date"))
+
     with get_connection(db) as conn:
         cursor = conn.cursor()
+        if custom_ts is not None:
+            cursor.execute(
+                """
+                INSERT INTO patients (hospital_id, patient_id, name, middle_name, last_name, dob, age, gender, pregnant, allergies, allergy_status, symptoms, phone, address, emergency_contact, emergency_relation, family_mobile, marital_status, nationality, email, emergency_mobile, insurance_provider, insurance_policy_no, phone_country_code, family_country_code, emergency_country_code, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+                (
+                    scoped_hospital_id,
+                    data["patient_id"],
+                    data["name"],
+                    data.get("middle_name", ""),
+                    data["last_name"],
+                    data.get("dob") or None,  # normalize blank DOB to NULL
+                    data.get("age"),
+                    data.get("gender"),
+                    (1 if data.get("pregnant") else 0) if str(data.get("gender") or "").strip().lower() == "female" else 0,
+                    data.get("allergies", ""),
+                    data.get("allergy_status") or "not_recorded",
+                    data.get("symptoms", ""),
+                    data.get("phone", ""),
+                    data.get("address", ""),
+                    data.get("emergency_contact", ""),
+                    data.get("emergency_relation", ""),
+                    data.get("family_mobile", ""),
+                    data.get("marital_status"),
+                    data.get("nationality"),
+                    data.get("email"),
+                    data.get("emergency_mobile"),
+                    data.get("insurance_provider") or None,
+                    data.get("insurance_policy_no") or None,
+                    data.get("phone_country_code") or "+91",
+                    data.get("family_country_code"),
+                    data.get("emergency_country_code"),
+                    custom_ts,
+                    custom_ts,
+                ),
+            )
+            conn.commit()
+            return
         cursor.execute(
             """
             INSERT INTO patients (hospital_id, patient_id, name, middle_name, last_name, dob, age, gender, pregnant, allergies, allergy_status, symptoms, phone, address, emergency_contact, emergency_relation, family_mobile, marital_status, nationality, email, emergency_mobile, insurance_provider, insurance_policy_no, phone_country_code, family_country_code, emergency_country_code)
@@ -2128,24 +2207,124 @@ def get_dashboard_analytics(db, days=14, include_employee=False, hospital_id=Non
 
 
 def delete_patient(db, patient_id, hospital_id=None):
-    """Delete patient and all associated admissions/documents"""
+    """Delete patient and all related data across all modules (Admin / Super Admin only)."""
     scoped_hospital_id = hospital_id or resolve_hospital_id(db)
     with get_connection(db) as conn:
         cursor = conn.cursor()
         cursor.execute(
-            "DELETE FROM documents WHERE patient_id = ? AND hospital_id = ?",
+            "SELECT patient_id FROM patients WHERE patient_id = ? AND hospital_id = ?",
             (patient_id, scoped_hospital_id),
         )
-        cursor.execute(
-            "DELETE FROM admissions WHERE patient_id = ? AND hospital_id = ?",
-            (patient_id, scoped_hospital_id),
-        )
+        if not cursor.fetchone():
+            return False
+
+        def _del(sql, params):
+            cursor.execute("SAVEPOINT sp_patient_del")
+            try:
+                cursor.execute(sql, params)
+                cursor.execute("RELEASE SAVEPOINT sp_patient_del")
+            except Exception:
+                cursor.execute("ROLLBACK TO SAVEPOINT sp_patient_del")
+
+        # 1. Diagnostics & lab order child records
+        for tbl in ("diag_critical_alerts", "diag_external_referrals", "diag_imaging_exams", "diag_reports", "diag_results", "diag_specimens"):
+            _del(
+                f"DELETE FROM {tbl} WHERE order_item_id IN (SELECT doi.id FROM diag_order_items doi JOIN diag_orders o ON o.id = doi.order_id WHERE o.patient_id = ?)",
+                (patient_id,),
+            )
+        _del("DELETE FROM diag_order_items WHERE order_id IN (SELECT id FROM diag_orders WHERE patient_id = ?)", (patient_id,))
+        _del("DELETE FROM diag_orders WHERE patient_id = ?", (patient_id,))
+        _del("DELETE FROM diagnostic_payments WHERE diagnostic_id IN (SELECT id FROM diagnostics WHERE patient_id = ?)", (patient_id,))
+        _del("DELETE FROM diagnostics WHERE patient_id = ?", (patient_id,))
+
+        # 2. Discharge summaries
+        _del("DELETE FROM discharge_summary_versions WHERE summary_id IN (SELECT id FROM discharge_summaries WHERE patient_id = ?)", (patient_id,))
+        _del("DELETE FROM discharge_summaries WHERE patient_id = ?", (patient_id,))
+
+        # 3. Prescriptions, pharmacy & ward indents
+        _del("DELETE FROM prescription_items WHERE prescription_id IN (SELECT id FROM prescriptions WHERE patient_id = ?)", (patient_id,))
+        _del("DELETE FROM prescriptions WHERE patient_id = ?", (patient_id,))
+        _del("DELETE FROM pharmacy_dispense_items WHERE dispense_id IN (SELECT id FROM pharmacy_dispense WHERE patient_id = ?)", (patient_id,))
+        _del("DELETE FROM pharmacy_dispense WHERE patient_id = ?", (patient_id,))
+        _del("DELETE FROM ward_indent_items WHERE indent_id IN (SELECT id FROM ward_indents WHERE patient_id = ?)", (patient_id,))
+        _del("DELETE FROM ward_indents WHERE patient_id = ?", (patient_id,))
+        _del("DELETE FROM pharmacy_sales WHERE patient_id = ? OR invoice_id IN (SELECT id FROM invoices WHERE patient_id = ?)", (patient_id, patient_id))
+
+        # 4. Patient Reach / Surveys
+        _del("DELETE FROM reach_survey_answers WHERE response_id IN (SELECT id FROM reach_survey_responses WHERE patient_id = ?)", (patient_id,))
+        _del("DELETE FROM reach_whatsapp_messages WHERE patient_id = ? OR request_id IN (SELECT id FROM reach_survey_requests WHERE patient_id = ?)", (patient_id, patient_id))
+        _del("DELETE FROM reach_survey_responses WHERE patient_id = ?", (patient_id,))
+        _del("DELETE FROM reach_survey_requests WHERE patient_id = ?", (patient_id,))
+
+        # 5. Billing, receipts, advances, credit notes, refunds & invoices (children first)
+        _del("DELETE FROM refund_requests WHERE patient_id = ? OR invoice_id IN (SELECT id FROM invoices WHERE patient_id = ?)", (patient_id, patient_id))
+        _del("DELETE FROM credit_note_history WHERE credit_note_id IN (SELECT id FROM credit_notes WHERE patient_id = ?)", (patient_id,))
+        _del("DELETE FROM credit_notes WHERE patient_id = ? OR invoice_id IN (SELECT id FROM invoices WHERE patient_id = ?)", (patient_id, patient_id))
+        _del("DELETE FROM advance_allocations WHERE advance_id IN (SELECT id FROM patient_advances WHERE patient_id = ?) OR invoice_id IN (SELECT id FROM invoices WHERE patient_id = ?)", (patient_id, patient_id))
+        _del("DELETE FROM invoice_payments WHERE invoice_id IN (SELECT id FROM invoices WHERE patient_id = ?)", (patient_id,))
+        _del("DELETE FROM receipt_invoice_allocations WHERE invoice_id IN (SELECT id FROM invoices WHERE patient_id = ?) OR receipt_id IN (SELECT id FROM financial_receipts WHERE patient_id = ?)", (patient_id, patient_id))
+        _del("DELETE FROM receipt_payment_lines WHERE receipt_id IN (SELECT id FROM financial_receipts WHERE patient_id = ?)", (patient_id,))
+        _del("DELETE FROM financial_ledger WHERE patient_id = ? OR invoice_id IN (SELECT id FROM invoices WHERE patient_id = ?)", (patient_id, patient_id))
+        _del("DELETE FROM invoice_versions WHERE invoice_id IN (SELECT id FROM invoices WHERE patient_id = ?)", (patient_id,))
+        _del("DELETE FROM invoice_items WHERE invoice_id IN (SELECT id FROM invoices WHERE patient_id = ?)", (patient_id,))
+        _del("DELETE FROM lab_bill_items WHERE invoice_id IN (SELECT id FROM invoices WHERE patient_id = ?)", (patient_id,))
+        _del("DELETE FROM patient_advances WHERE patient_id = ?", (patient_id,))
+        _del("DELETE FROM financial_receipts WHERE patient_id = ?", (patient_id,))
+        _del("DELETE FROM invoices WHERE patient_id = ?", (patient_id,))
+
+        # 6. Clinical, IPD, documents, appointments & remaining patient-linked tables
+        for tbl in (
+            "admission_consumption",
+            "bed_allocations",
+            "certificates",
+            "discharge_preparations",
+            "doctor_clinical_notes",
+            "doctor_patient_transfers",
+            "doctor_round_attachments",
+            "doctor_round_followups",
+            "doctor_round_instructions",
+            "doctor_round_investigations",
+            "doctor_round_medications",
+            "doctor_round_procedures",
+            "doctor_rounds",
+            "document_module_links",
+            "document_notifications",
+            "documents",
+            "emar_records",
+            "encounters",
+            "icu_monitoring",
+            "incident_reports",
+            "insurance_claims",
+            "insurance_status_history",
+            "insurance_verifications",
+            "medication_schedules",
+            "nurse_medication_administration",
+            "nursing_care_logs",
+            "nursing_tasks",
+            "observation_notes",
+            "ot_surgeries",
+            "patient_assignments",
+            "patient_consents",
+            "patient_journey_events",
+            "patient_movements",
+            "patient_vitals",
+            "patient_workflows",
+            "pre_bookings",
+            "shift_handovers",
+            "workflow_records",
+            "appointments",
+            "admissions",
+        ):
+            _del(f"DELETE FROM {tbl} WHERE patient_id = ?", (patient_id,))
+
+        # 7. Delete the patient record itself
         cursor.execute(
             "DELETE FROM patients WHERE patient_id = ? AND hospital_id = ?",
             (patient_id, scoped_hospital_id),
         )
+        deleted = cursor.rowcount > 0
         conn.commit()
-        return cursor.rowcount > 0
+        return deleted
 
 
 # ==================== Employee management ====================
@@ -2878,41 +3057,76 @@ def create_op_appointment_with_invoice(db, payload, consultation_fee, username):
         # 3. Create Invoice & Payment if fee > 0
         invoice_id = None
         payment_id = None
+        custom_ts = _resolve_custom_timestamp(appointment_day) if payload.get("allow_custom_date") else None
+        if custom_ts is not None:
+            cursor.execute("UPDATE appointments SET created_at = ? WHERE id = ?", (custom_ts, appointment_id))
         if consultation_fee > 0:
-            invoice_no = f"INV-OP-{datetime.now().strftime('%Y%m%d%H%M%S%f')}"
+            inv_stamp = custom_ts.strftime('%Y%m%d%H%M%S%f') if custom_ts else datetime.now().strftime('%Y%m%d%H%M%S%f')
+            invoice_no = f"INV-OP-{inv_stamp}"
             
             # Use Operator Name as single source of truth, fallback to username
             op_name = payload.get("operator_name")
             if not op_name or str(op_name).strip() == "":
                 op_name = username
                 
-            cursor.execute(
-                """
-                INSERT INTO invoices (
-                    invoice_no, patient_id, module, doctor_name, clinic_name, referral_source,
-                    subtotal, tax, discount, total_amount, paid_amount, due_amount, payment_status, created_by,
-                    advance_amount, refunded_amount, appointment_id
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    invoice_no, patient_id, "OP", payload.get("doctor_name"), None, None,
-                    gross_fee, 0, discount_amount, consultation_fee, 0, consultation_fee, "due", op_name, 0, 0, appointment_id
+            if custom_ts is not None:
+                cursor.execute(
+                    """
+                    INSERT INTO invoices (
+                        invoice_no, patient_id, module, doctor_name, clinic_name, referral_source,
+                        subtotal, tax, discount, total_amount, paid_amount, due_amount, payment_status, created_by,
+                        advance_amount, refunded_amount, appointment_id, created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        invoice_no, patient_id, "OP", payload.get("doctor_name"), None, None,
+                        gross_fee, 0, discount_amount, consultation_fee, 0, consultation_fee, "due", op_name, 0, 0, appointment_id,
+                        custom_ts, custom_ts
+                    )
                 )
-            )
+            else:
+                cursor.execute(
+                    """
+                    INSERT INTO invoices (
+                        invoice_no, patient_id, module, doctor_name, clinic_name, referral_source,
+                        subtotal, tax, discount, total_amount, paid_amount, due_amount, payment_status, created_by,
+                        advance_amount, refunded_amount, appointment_id
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        invoice_no, patient_id, "OP", payload.get("doctor_name"), None, None,
+                        gross_fee, 0, discount_amount, consultation_fee, 0, consultation_fee, "due", op_name, 0, 0, appointment_id
+                    )
+                )
             invoice_id = cursor.lastrowid
 
-            cursor.execute(
-                """
-                INSERT INTO invoice_payments (
-                    invoice_id, amount, payment_mode, gateway_ref
-                ) VALUES (?, ?, ?, ?)
-                """,
-                (
-                    invoice_id, consultation_fee, 
-                    str(payload.get("payment_mode") or "cash").strip().lower().replace(" ", "_"), 
-                    payload.get("gateway_ref")
+            if custom_ts is not None:
+                cursor.execute(
+                    """
+                    INSERT INTO invoice_payments (
+                        invoice_id, amount, payment_mode, gateway_ref, created_at
+                    ) VALUES (?, ?, ?, ?, ?)
+                    """,
+                    (
+                        invoice_id, consultation_fee,
+                        str(payload.get("payment_mode") or "cash").strip().lower().replace(" ", "_"),
+                        payload.get("gateway_ref"),
+                        custom_ts,
+                    )
                 )
-            )
+            else:
+                cursor.execute(
+                    """
+                    INSERT INTO invoice_payments (
+                        invoice_id, amount, payment_mode, gateway_ref
+                    ) VALUES (?, ?, ?, ?)
+                    """,
+                    (
+                        invoice_id, consultation_fee, 
+                        str(payload.get("payment_mode") or "cash").strip().lower().replace(" ", "_"), 
+                        payload.get("gateway_ref")
+                    )
+                )
             payment_id = cursor.lastrowid
 
             cursor.execute(

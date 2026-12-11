@@ -137,9 +137,9 @@ def insurance_providers_create(request: Request, payload: dict = Body(...), db: 
 
 
 @router.get("/patients/next-id")
-def patients_next_id(db: Session = Depends(get_db), user: dict = Depends(get_current_user),
+def patients_next_id(registration_date: str | None = None, db: Session = Depends(get_db), user: dict = Depends(get_current_user),
                       hospital_id: int = Depends(current_hospital_id)):
-    return {"patient_id": lq.generate_patient_id(db, hospital_id=hospital_id)}
+    return {"patient_id": lq.generate_patient_id(db, hospital_id=hospital_id, target_date=registration_date, reserve=False)}
 
 
 @router.post("/patients")
@@ -157,7 +157,7 @@ def patients_create(request: Request, payload: dict = Body(...), db: Session = D
             "duplicate": row_to_dict(duplicate),
         })
 
-    patient_id = lq.generate_patient_id(db, hospital_id=hospital_id)
+    patient_id = lq.generate_patient_id(db, hospital_id=hospital_id, target_date=payload.get("registration_date"), reserve=True)
 
     allergy_text = str(payload.get("allergies") or "").strip()
     no_known_allergies = bool(payload.get("no_known_allergies"))
@@ -191,6 +191,7 @@ def patients_create(request: Request, payload: dict = Body(...), db: Session = D
         "emergency_mobile": normalized_emergency_mobile or None,
         "insurance_provider": str(payload.get("insurance_provider") or "").strip() or None,
         "insurance_policy_no": str(payload.get("insurance_policy_no") or "").strip() or None,
+        "registration_date": payload.get("registration_date"),
     }
     lq.add_patient(db, data, hospital_id=hospital_id)
     visit_type = str(payload.get("visit_type") or "OP").strip().upper()
@@ -462,6 +463,8 @@ def patients_update(patient_id: str, request: Request, payload: dict = Body(...)
 @router.delete("/patients/{patient_id}")
 def patients_delete(patient_id: str, request: Request, db: Session = Depends(get_db),
                      user: dict = Depends(require_permissions("patients.write")), hospital_id: int = Depends(current_hospital_id)):
+    if (user.get("user_type") or "").strip().lower() not in ("admin", "super_admin"):
+        raise HTTPException(status_code=403, detail="Only Admin or Super Admin users can delete patients.")
     if not lq.delete_patient(db, patient_id, hospital_id=hospital_id):
         raise HTTPException(status_code=404, detail="Patient not found")
     log_audit_event(db, user, client_ip(request), "delete", "patients", patient_id)

@@ -1230,8 +1230,7 @@ function App() {
       setNotice({ type: "success", message: "Patient removed." });
     } catch (error) {
       const err = error as { message?: string; status?: number };
-      setNotice({ type: "error", message: err.message || "Login failed. Please check credentials." });
-      console.error("HospAI login failed", err);
+      setNotice({ type: "error", message: err.message || "Failed to delete patient." });
     }
   };
 
@@ -1783,7 +1782,7 @@ function App() {
             selectedPatient={selectedPatient}
             setNotice={setNotice}
             canEdit={hasPermission("patients.write")}
-            canDelete={hasPermission("patients.delete")}
+            canDelete={user?.user_type === "super_admin" || user?.user_type === "admin"}
             canReadBilling={hasPermission("billing.read")}
             canReadLab={hasPermission("lab.read")}
             ocrLanguage={ocrLanguage}

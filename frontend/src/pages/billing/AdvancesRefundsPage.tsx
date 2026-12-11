@@ -32,7 +32,7 @@ export default function AdvancesRefundsPage({ setNotice, onNavigate, selectedPat
   const [patientInfo, setPatientInfo] = useState<any>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<"transactions" | "refund_requests" | "allocations" | "credit_notes">("transactions");
+  const [activeTab, setActiveTab] = useState<"transactions" | "paid_bills" | "refund_requests" | "allocations" | "credit_notes">("transactions");
   const [creditNotes, setCreditNotes] = useState<any[]>([]);
   const [cnInvoiceId, setCnInvoiceId] = useState("");
   const [cnSubtotal, setCnSubtotal] = useState("");
@@ -120,15 +120,41 @@ export default function AdvancesRefundsPage({ setNotice, onNavigate, selectedPat
   });
 
   const [advances, setAdvances] = useState<any[]>([]);
+  const [paidBills, setPaidBills] = useState<any[]>([]);
   const [refundHistory, setRefundHistory] = useState<any[]>([]);
   const [allocations, setAllocations] = useState<any[]>([]);
 
+  const DEFAULT_REFUND_REASONS = ["Excess advance", "Procedure cancelled", "Early discharge", "Billing adjustment"];
+  const REFUND_REASONS_KEY = "hospai_refund_reasons_v1";
+  const [reasonOptions, setReasonOptions] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem(REFUND_REASONS_KEY);
+      const parsed = saved ? JSON.parse(saved) : [];
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        const merged = [...DEFAULT_REFUND_REASONS];
+        for (const item of parsed) {
+          const s = String(item || "").trim();
+          if (s && !merged.some((m) => m.toLowerCase() === s.toLowerCase())) {
+            merged.push(s);
+          }
+        }
+        return merged;
+      }
+    } catch {
+      // ignore localStorage errors
+    }
+    return DEFAULT_REFUND_REASONS;
+  });
+  const [reasonDropdownOpen, setReasonDropdownOpen] = useState(false);
+
   // Request Refund form state
+  const [refundSource, setRefundSource] = useState<"bill" | "advance">("advance");
   const [selectedAdvanceId, setSelectedAdvanceId] = useState<string>("");
+  const [selectedBillId, setSelectedBillId] = useState<string>("");
   const [refundAmount, setRefundAmount] = useState<string>("");
-  const [refundReason, setRefundReason] = useState<string>("Excess advance");
+  const [refundReason, setRefundReason] = useState<string>("");
   const [refundMethod, setRefundMethod] = useState<string>("");
-  const [refundNotes, setRefundNotes] = useState<string>("Patient requested discharge excess return");
+  const [refundNotes, setRefundNotes] = useState<string>("");
   const [submittingRefund, setSubmittingRefund] = useState(false);
 
   // Modal actions
@@ -170,34 +196,15 @@ export default function AdvancesRefundsPage({ setNotice, onNavigate, selectedPat
           });
         }
         const advList = res.advances || [];
+        const billList = res.paid_bills || [];
         setAdvances(advList);
+        setPaidBills(billList);
         setRefundHistory(res.refund_history || []);
         setAllocations(res.allocations || []);
 
-        // Pick first available advance for refund form
-        const availableAdv = advList.find(
-          (a: any) =>
-            Number(a.amount || 0) -
-              Number(a.allocated_amount || 0) -
-              Number(a.refunded_amount || 0) -
-              Number(a.reserved_refund_amount || 0) >
-            0
-        );
-        if (availableAdv) {
-          setSelectedAdvanceId(String(availableAdv.id));
-          const maxAvail =
-            Number(availableAdv.amount || 0) -
-            Number(availableAdv.allocated_amount || 0) -
-            Number(availableAdv.refunded_amount || 0) -
-            Number(availableAdv.reserved_refund_amount || 0);
-          setRefundAmount(String(Math.min(1000, maxAvail)));
-        } else if (advList.length > 0) {
-          setSelectedAdvanceId(String(advList[0].id));
-          setRefundAmount("");
-        } else {
-          setSelectedAdvanceId("");
-          setRefundAmount("");
-        }
+        setSelectedBillId("");
+        setSelectedAdvanceId("");
+        setRefundAmount("");
       }
     } catch (err: any) {
       reportError(setNotice, err);
@@ -319,21 +326,43 @@ export default function AdvancesRefundsPage({ setNotice, onNavigate, selectedPat
     return Math.max(0, tot - alloc - ref - res);
   }, [activeSelectedAdv, summary.available_advance]);
 
+  const selectedBill = paidBills.find((b) => String(b.id) === selectedBillId) || null;
+  const selectedBillRefundable = selectedBill ? Number(selectedBill.refundable_amount || 0) : 0;
+
   const handleSubmitRefund = async () => {
     const amt = parseFloat(refundAmount);
     if (isNaN(amt) || amt <= 0) {
       setNotice({ type: "warning", message: "Enter a valid positive refund amount." });
       return;
     }
-    if (!selectedAdvanceId) {
-      setNotice({ type: "warning", message: "Please select a source advance deposit." });
-      return;
+    if (refundSource === "bill") {
+      if (!selectedBillId) {
+        setNotice({ type: "warning", message: "Please select a paid bill to refund." });
+        return;
+      }
+      if (amt > selectedBillRefundable) {
+        setNotice({
+          type: "error",
+          message: `Amount exceeds refundable balance of ₹${fmt(selectedBillRefundable)} on selected bill.`,
+        });
+        return;
+      }
+    } else {
+      if (!selectedAdvanceId) {
+        setNotice({ type: "warning", message: "Please select a source advance deposit." });
+        return;
+      }
+      if (amt > selectedAdvAvailable) {
+        setNotice({
+          type: "error",
+          message: `Amount exceeds available balance of ₹${fmt(selectedAdvAvailable)} on selected advance.`,
+        });
+        return;
+      }
     }
-    if (amt > selectedAdvAvailable) {
-      setNotice({
-        type: "error",
-        message: `Amount exceeds available balance of ₹${fmt(selectedAdvAvailable)} on selected advance.`,
-      });
+
+    if (!refundReason.trim()) {
+      setNotice({ type: "warning", message: "Please enter or select a refund reason." });
       return;
     }
 
@@ -342,19 +371,39 @@ export default function AdvancesRefundsPage({ setNotice, onNavigate, selectedPat
       return;
     }
 
+    const cleanReason = refundReason.trim();
+    if (!reasonOptions.some((r) => r.toLowerCase() === cleanReason.toLowerCase())) {
+      const updated = [...reasonOptions, cleanReason];
+      setReasonOptions(updated);
+      try {
+        localStorage.setItem(REFUND_REASONS_KEY, JSON.stringify(updated));
+      } catch {
+        // ignore localStorage errors
+      }
+    }
+
     setSubmittingRefund(true);
     try {
-      const advId = parseInt(selectedAdvanceId, 10);
+      const bodyPayload =
+        refundSource === "bill"
+          ? {
+              invoice_id: parseInt(selectedBillId, 10),
+              amount: amt,
+              refund_method: refundMethod.toLowerCase().replace(/\s+/g, "_"),
+              reason: `${cleanReason}${refundNotes ? `: ${refundNotes}` : ""}`.trim(),
+              notes: refundNotes,
+            }
+          : {
+              advance_id: parseInt(selectedAdvanceId, 10),
+              amount: amt,
+              refund_method: refundMethod.toLowerCase(),
+              reason: `${cleanReason}: ${refundNotes}`.trim(),
+              notes: refundNotes,
+            };
       const res = await apiFetch("/api/billing/refunds/request", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          advance_id: advId,
-          amount: amt,
-          refund_method: refundMethod.toLowerCase(),
-          reason: `${refundReason}: ${refundNotes}`.trim(),
-          notes: refundNotes,
-        }),
+        body: JSON.stringify(bodyPayload),
       });
       setNotice({
         type: "success",
@@ -837,6 +886,13 @@ export default function AdvancesRefundsPage({ setNotice, onNavigate, selectedPat
               </button>
               <button
                 type="button"
+                className={`billing-tab-btn ${activeTab === "paid_bills" ? "active" : ""}`}
+                onClick={() => setActiveTab("paid_bills")}
+              >
+                Paid bills ({paidBills.length})
+              </button>
+              <button
+                type="button"
                 className={`billing-tab-btn ${activeTab === "refund_requests" ? "active" : ""}`}
                 onClick={() => setActiveTab("refund_requests")}
               >
@@ -939,6 +995,70 @@ export default function AdvancesRefundsPage({ setNotice, onNavigate, selectedPat
                               >
                                 💬 WhatsApp
                               </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                )
+              )}
+
+              {/* TAB: Paid Bills (for bill-level refunds without invoice numbers) */}
+              {activeTab === "paid_bills" && (
+                paidBills.length === 0 ? (
+                  <div className="billing-state-box">
+                    <p style={{ margin: 0 }}>No paid bills found for this patient.</p>
+                  </div>
+                ) : (
+                  <table className="billing-table">
+                    <thead>
+                      <tr>
+                        <th>Date</th>
+                        <th>Module</th>
+                        <th>For / Description</th>
+                        <th>Paid</th>
+                        <th>Refunded</th>
+                        <th>Refundable</th>
+                        <th style={{ textAlign: "right" }}>Action</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {paidBills.map((b) => {
+                        const refAmt = Number(b.refundable_amount || 0);
+                        const isSelected = refundSource === "bill" && selectedBillId === String(b.id);
+                        return (
+                          <tr key={b.id} className={isSelected ? "selected" : ""}>
+                            <td style={{ color: "#64748b" }}>
+                              {b.created_at ? String(b.created_at).slice(0, 10) : "—"}
+                            </td>
+                            <td>
+                              <span style={{ fontWeight: 700, color: "#0f172a" }}>{b.module || "OP"}</span>
+                            </td>
+                            <td style={{ fontWeight: 600, color: "#1e293b" }}>
+                              {b.description || `${b.module || "Hospital"} Charges`}
+                            </td>
+                            <td style={{ fontWeight: 600 }}>₹{fmt(b.paid_amount)}</td>
+                            <td style={{ color: "#64748b" }}>₹{fmt(b.refunded_amount)}</td>
+                            <td style={{ fontWeight: 700, color: refAmt > 0 ? "#0f766e" : "#94a3b8" }}>
+                              ₹{fmt(refAmt)}
+                            </td>
+                            <td style={{ textAlign: "right" }}>
+                              {refAmt > 0 ? (
+                                <button
+                                  type="button"
+                                  className="billing-btn-table-outline"
+                                  onClick={() => {
+                                    setRefundSource("bill");
+                                    setSelectedBillId(String(b.id));
+                                    setRefundAmount(String(refAmt));
+                                  }}
+                                >
+                                  {isSelected ? "Selected" : "Refund"}
+                                </button>
+                              ) : (
+                                <span style={{ fontSize: "0.75rem", color: "#94a3b8", fontWeight: 600 }}>Refunded</span>
+                              )}
                             </td>
                           </tr>
                         );
@@ -1262,57 +1382,156 @@ export default function AdvancesRefundsPage({ setNotice, onNavigate, selectedPat
             </div>
 
             <div className="billing-card-body">
-              {/* Source advance */}
+              {/* Refund Source Toggle */}
               <div className="billing-form-group">
-                <label className="billing-form-label">Source advance deposit</label>
-                {advances.length === 0 ? (
-                  <div style={{ padding: "8px 12px", background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: "8px", fontSize: "0.85rem", color: "#64748b" }}>
-                    No advances available for this patient.
-                  </div>
-                ) : (
-                  <select
-                    className="billing-form-input"
-                    value={selectedAdvanceId}
-                    onChange={(e) => {
-                      setSelectedAdvanceId(e.target.value);
-                      const adv = advances.find((a) => String(a.id) === e.target.value);
-                      if (adv) {
-                        const av = Math.max(
-                          0,
-                          Number(adv.amount || 0) -
-                            Number(adv.allocated_amount || 0) -
-                            Number(adv.refunded_amount || 0) -
-                            Number(adv.reserved_refund_amount || 0)
-                        );
-                        setRefundAmount(String(Math.min(1000, av)));
+                <label className="billing-form-label">Refund from</label>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRefundSource("bill");
+                      const rb = paidBills.find((b) => String(b.id) === selectedBillId) || paidBills.find((b) => Number(b.refundable_amount || 0) > 0) || paidBills[0];
+                      if (rb) {
+                        setSelectedBillId(String(rb.id));
+                        setRefundAmount(Number(rb.refundable_amount || 0) > 0 ? String(rb.refundable_amount) : "");
+                      } else {
+                        setRefundAmount("");
                       }
                     }}
+                    style={{
+                      padding: "8px 10px",
+                      borderRadius: "8px",
+                      border: refundSource === "bill" ? "1.5px solid #1B3B5A" : "1px solid #cbd5e1",
+                      background: refundSource === "bill" ? "#eff6ff" : "#ffffff",
+                      color: refundSource === "bill" ? "#1B3B5A" : "#475569",
+                      fontWeight: 700,
+                      fontSize: "0.8125rem",
+                      cursor: "pointer",
+                    }}
                   >
-                    {advances.map((a) => {
-                      const av = Math.max(
-                        0,
-                        Number(a.amount || 0) -
-                          Number(a.allocated_amount || 0) -
-                          Number(a.refunded_amount || 0) -
-                          Number(a.reserved_refund_amount || 0)
-                      );
-                      return (
-                        <option key={a.id} value={a.id}>
-                          {a.advance_no} — ₹{fmt(a.amount)} (Avail: ₹{fmt(av)})
-                        </option>
-                      );
-                    })}
-                  </select>
-                )}
-              </div>
-
-              {/* Available balance */}
-              <div className="billing-form-group">
-                <label className="billing-form-label">Available balance on advance</label>
-                <div style={{ background: "#f1f5f9", padding: "8px 12px", borderRadius: "8px", fontWeight: 700, color: "#0f172a", fontSize: "0.9375rem" }}>
-                  ₹{fmt(selectedAdvAvailable)}
+                    Paid bill ({paidBills.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRefundSource("advance");
+                      if (selectedAdvanceId) {
+                        const adv = advances.find((a) => String(a.id) === selectedAdvanceId);
+                        if (adv) {
+                          const av = Math.max(0, Number(adv.amount || 0) - Number(adv.allocated_amount || 0) - Number(adv.refunded_amount || 0) - Number(adv.reserved_refund_amount || 0));
+                          setRefundAmount(av > 0 ? String(Math.min(1000, av)) : "");
+                        }
+                      }
+                    }}
+                    style={{
+                      padding: "8px 10px",
+                      borderRadius: "8px",
+                      border: refundSource === "advance" ? "1.5px solid #1B3B5A" : "1px solid #cbd5e1",
+                      background: refundSource === "advance" ? "#eff6ff" : "#ffffff",
+                      color: refundSource === "advance" ? "#1B3B5A" : "#475569",
+                      fontWeight: 700,
+                      fontSize: "0.8125rem",
+                      cursor: "pointer",
+                    }}
+                  >
+                    Advance ({advances.length})
+                  </button>
                 </div>
               </div>
+
+              {refundSource === "bill" ? (
+                <>
+                  <div className="billing-form-group">
+                    <label className="billing-form-label">Paid bill (module &amp; service)</label>
+                    {paidBills.length === 0 ? (
+                      <div style={{ padding: "8px 12px", background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: "8px", fontSize: "0.85rem", color: "#64748b" }}>
+                        No paid bills found for this patient.
+                      </div>
+                    ) : (
+                      <select
+                        className="billing-form-input"
+                        value={selectedBillId}
+                        onChange={(e) => {
+                          setSelectedBillId(e.target.value);
+                          const b = paidBills.find((item) => String(item.id) === e.target.value);
+                          setRefundAmount(b && Number(b.refundable_amount || 0) > 0 ? String(b.refundable_amount) : "");
+                        }}
+                      >
+                        <option value="">Select paid bill</option>
+                        {paidBills.map((b) => (
+                          <option key={b.id} value={b.id}>
+                            {b.module} — {b.description} (Paid: ₹{fmt(b.paid_amount)} · Refundable: ₹{fmt(b.refundable_amount)})
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+
+                  <div className="billing-form-group">
+                    <label className="billing-form-label">Refundable balance on bill</label>
+                    <div style={{ background: "#f1f5f9", padding: "8px 12px", borderRadius: "8px", fontWeight: 700, color: "#0f172a", fontSize: "0.9375rem" }}>
+                      ₹{fmt(selectedBillRefundable)}
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <>
+                  {/* Source advance */}
+                  <div className="billing-form-group">
+                    <label className="billing-form-label">Source advance deposit</label>
+                    {advances.length === 0 ? (
+                      <div style={{ padding: "8px 12px", background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: "8px", fontSize: "0.85rem", color: "#64748b" }}>
+                        No advances available for this patient.
+                      </div>
+                    ) : (
+                      <select
+                        className="billing-form-input"
+                        value={selectedAdvanceId}
+                        onChange={(e) => {
+                          setSelectedAdvanceId(e.target.value);
+                          const adv = advances.find((a) => String(a.id) === e.target.value);
+                          if (adv) {
+                            const av = Math.max(
+                              0,
+                              Number(adv.amount || 0) -
+                                Number(adv.allocated_amount || 0) -
+                                Number(adv.refunded_amount || 0) -
+                                Number(adv.reserved_refund_amount || 0)
+                            );
+                            setRefundAmount(String(Math.min(1000, av)));
+                          } else {
+                            setRefundAmount("");
+                          }
+                        }}
+                      >
+                        <option value="">Select advance deposit</option>
+                        {advances.map((a) => {
+                          const av = Math.max(
+                            0,
+                            Number(a.amount || 0) -
+                              Number(a.allocated_amount || 0) -
+                              Number(a.refunded_amount || 0) -
+                              Number(a.reserved_refund_amount || 0)
+                          );
+                          return (
+                            <option key={a.id} value={a.id}>
+                              {a.advance_no} — ₹{fmt(a.amount)} (Avail: ₹{fmt(av)})
+                            </option>
+                          );
+                        })}
+                      </select>
+                    )}
+                  </div>
+
+                  {/* Available balance */}
+                  <div className="billing-form-group">
+                    <label className="billing-form-label">Available balance on advance</label>
+                    <div style={{ background: "#f1f5f9", padding: "8px 12px", borderRadius: "8px", fontWeight: 700, color: "#0f172a", fontSize: "0.9375rem" }}>
+                      ₹{fmt(selectedAdvAvailable)}
+                    </div>
+                  </div>
+                </>
+              )}
 
               {/* Refund amount */}
               <div className="billing-form-group">
@@ -1331,19 +1550,88 @@ export default function AdvancesRefundsPage({ setNotice, onNavigate, selectedPat
                 </div>
               </div>
 
-              {/* Reason */}
-              <div className="billing-form-group">
+              {/* Reason (typeable combobox + persisted dropdown) */}
+              <div className="billing-form-group" style={{ position: "relative" }}>
                 <label className="billing-form-label">Reason</label>
-                <select
-                  className="billing-form-input"
-                  value={refundReason}
-                  onChange={(e) => setRefundReason(e.target.value)}
-                >
-                  <option value="Excess advance">Excess advance</option>
-                  <option value="Procedure cancelled">Procedure cancelled</option>
-                  <option value="Early discharge">Early discharge</option>
-                  <option value="Billing adjustment">Billing adjustment</option>
-                </select>
+                <div style={{ position: "relative", display: "flex", alignItems: "center" }}>
+                  <input
+                    type="text"
+                    className="billing-form-input"
+                    style={{ paddingRight: "32px" }}
+                    placeholder="Type or select a reason"
+                    value={refundReason}
+                    onFocus={() => setReasonDropdownOpen(true)}
+                    onBlur={() => setTimeout(() => setReasonDropdownOpen(false), 150)}
+                    onChange={(e) => {
+                      setRefundReason(e.target.value);
+                      setReasonDropdownOpen(true);
+                    }}
+                  />
+                  <button
+                    type="button"
+                    aria-label="Toggle reason options"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => setReasonDropdownOpen((prev) => !prev)}
+                    style={{
+                      position: "absolute",
+                      right: "6px",
+                      background: "transparent",
+                      border: "none",
+                      color: "#64748b",
+                      cursor: "pointer",
+                      padding: "4px 6px",
+                      fontSize: "11px",
+                    }}
+                  >
+                    {reasonDropdownOpen ? "▴" : "▾"}
+                  </button>
+                </div>
+                {reasonDropdownOpen && (
+                  <div
+                    style={{
+                      position: "absolute",
+                      top: "100%",
+                      left: 0,
+                      right: 0,
+                      zIndex: 40,
+                      marginTop: "4px",
+                      background: "#ffffff",
+                      border: "1px solid #cbd5e1",
+                      borderRadius: "8px",
+                      boxShadow: "0 8px 20px rgba(15, 23, 42, 0.12)",
+                      maxHeight: "180px",
+                      overflowY: "auto",
+                      padding: "4px",
+                    }}
+                  >
+                    {reasonOptions.map((opt) => (
+                      <button
+                        key={opt}
+                        type="button"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          setRefundReason(opt);
+                          setReasonDropdownOpen(false);
+                        }}
+                        style={{
+                          width: "100%",
+                          textAlign: "left",
+                          padding: "7px 10px",
+                          border: "none",
+                          borderRadius: "6px",
+                          background: refundReason.toLowerCase() === opt.toLowerCase() ? "#eff6ff" : "transparent",
+                          color: "#0f172a",
+                          fontSize: "0.85rem",
+                          fontWeight: refundReason.toLowerCase() === opt.toLowerCase() ? 700 : 500,
+                          cursor: "pointer",
+                          display: "block",
+                        }}
+                      >
+                        {opt}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
 
               {/* Refund method */}
@@ -1379,7 +1667,7 @@ export default function AdvancesRefundsPage({ setNotice, onNavigate, selectedPat
                 type="button"
                 className="billing-btn-teal"
                 style={{ width: "100%", padding: "10px", marginTop: "8px" }}
-                disabled={submittingRefund || selectedAdvAvailable <= 0}
+                disabled={submittingRefund || (refundSource === "bill" ? selectedBillRefundable <= 0 : selectedAdvAvailable <= 0)}
                 onClick={handleSubmitRefund}
               >
                 {submittingRefund ? "Submitting..." : "Submit refund for approval"}

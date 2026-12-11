@@ -16,7 +16,7 @@ export type PrescriptionSheetProps = {
   doctorName: string;
   department: string;
   diagnosis: string;
-  vitals?: { bp?: string; pulse?: string; temp?: string; weight?: string; spo2?: string };
+  vitals?: { bp?: string; pulse?: string; temp?: string; weight?: string; spo2?: string; respRate?: string; height?: string; painScore?: string; bloodSugar?: string };
   labs?: { fbs?: string; ppbs?: string; hba1c?: string; tchol?: string; ldl?: string; tgl?: string; vitd?: string };
   medicines: Array<{ id?: string; medicine_name: string; dosage?: string; frequency?: string; duration?: string; instructions?: string }>;
   labTests?: string;
@@ -162,7 +162,7 @@ export default function PrescriptionSheet(opts: PrescriptionSheetProps) {
       <div style={{ height: "1px", background: "#e2e8f0", margin: "6px 0 10px" }}></div>
 
       {/* Vitals summary if recorded */}
-      {(v.bp || v.pulse || v.temp || v.weight || v.spo2) ? (
+      {(v.bp || v.pulse || v.temp || v.weight || v.spo2 || v.respRate || v.height || v.painScore || v.bloodSugar) ? (
         <div
           style={{
             fontSize: "11px",
@@ -171,15 +171,20 @@ export default function PrescriptionSheet(opts: PrescriptionSheetProps) {
             padding: "4px 8px",
             borderRadius: "4px",
             display: "flex",
-            gap: "16px",
+            flexWrap: "wrap",
+            gap: "6px 16px",
             marginBottom: "8px",
           }}
         >
           {v.bp && <span><strong>BP:</strong> {v.bp}</span>}
           {v.pulse && <span><strong>Pulse:</strong> {v.pulse}</span>}
           {v.temp && <span><strong>Temp:</strong> {v.temp}</span>}
-          {v.weight && <span><strong>Wt:</strong> {v.weight}</span>}
           {v.spo2 && <span><strong>SpO2:</strong> {v.spo2}</span>}
+          {v.respRate && <span><strong>Resp:</strong> {v.respRate}</span>}
+          {v.height && <span><strong>Ht:</strong> {v.height}</span>}
+          {v.weight && <span><strong>Wt:</strong> {v.weight}</span>}
+          {v.painScore && <span><strong>Pain:</strong> {v.painScore}</span>}
+          {v.bloodSugar && <span><strong>Glucose:</strong> {v.bloodSugar}</span>}
         </div>
       ) : null}
 

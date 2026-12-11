@@ -449,6 +449,62 @@ def billing_advances_list(patient_id: str | None = None, admission_id: int | Non
                 patient = dict(p_row)
                 patient["name"] = f"{patient.get('name') or ''} {patient.get('last_name') or ''}".strip()
 
+        paid_bills = []
+        if target_pid:
+            cursor.execute(
+                """
+                SELECT id, module, total_amount, paid_amount, refunded_amount, payment_status, notes, invoice_type, created_at
+                FROM invoices
+                WHERE patient_id = ? AND paid_amount > 0 AND COALESCE(is_cancelled, FALSE) = FALSE
+                ORDER BY created_at DESC, id DESC
+                """,
+                (target_pid,),
+            )
+            inv_rows = [dict(r) for r in cursor.fetchall()]
+            for inv in inv_rows:
+                inv_id = inv["id"]
+                mod = (inv.get("module") or "OP").upper()
+                item_names = []
+                if mod in ("LAB", "DIAGNOSTICS", "RADIOLOGY"):
+                    cursor.execute("SELECT test_name FROM lab_bill_items WHERE invoice_id = ? ORDER BY sort_order, id", (inv_id,))
+                    item_names = [r["test_name"] for r in cursor.fetchall() if r.get("test_name")]
+                    if not item_names:
+                        cursor.execute("SELECT service_name FROM diag_order_items WHERE discharge_invoice_id = ?", (inv_id,))
+                        item_names = [r["service_name"] for r in cursor.fetchall() if r.get("service_name")]
+                elif mod == "PHARMACY":
+                    cursor.execute("SELECT medicine_name FROM pharmacy_sales WHERE invoice_id = ?", (inv_id,))
+                    item_names = [r["medicine_name"] for r in cursor.fetchall() if r.get("medicine_name")]
+                if item_names:
+                    desc = ", ".join(item_names)
+                else:
+                    default_desc = "Doctor Consultation" if mod == "OP" else f"{mod} Charges"
+                    desc = (inv.get("notes") or "").strip() or (inv.get("invoice_type") or "").strip() or default_desc
+
+                cursor.execute(
+                    """
+                    SELECT COALESCE(SUM(amount), 0) AS pending
+                    FROM refund_requests
+                    WHERE invoice_id = ? AND status IN ('awaiting_approval', 'approved') AND is_reversed = FALSE
+                    """,
+                    (inv_id,),
+                )
+                pending_amt = bs.to_decimal((cursor.fetchone() or {}).get("pending"))
+                paid_amt = bs.to_decimal(inv.get("paid_amount"))
+                ref_amt = bs.to_decimal(inv.get("refunded_amount"))
+                refundable = max(bs.D_ZERO, paid_amt - ref_amt - pending_amt)
+                paid_bills.append({
+                    "id": inv_id,
+                    "module": mod,
+                    "description": desc,
+                    "total_amount": float(bs.to_decimal(inv.get("total_amount"))),
+                    "paid_amount": float(paid_amt),
+                    "refunded_amount": float(ref_amt),
+                    "pending_refund_amount": float(pending_amt),
+                    "refundable_amount": float(refundable),
+                    "payment_status": inv.get("payment_status") or "paid",
+                    "created_at": inv["created_at"].isoformat() if hasattr(inv.get("created_at"), "isoformat") else str(inv.get("created_at") or ""),
+                })
+
         return {
             "summary": {
                 "total_advances": float(tot_adv),
@@ -458,6 +514,7 @@ def billing_advances_list(patient_id: str | None = None, admission_id: int | Non
                 "available_advance": float(available),
             },
             "advances": advances,
+            "paid_bills": paid_bills,
             "refund_history": refunds,
             "allocations": allocations,
             "patient": patient,

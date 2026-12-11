@@ -2,6 +2,9 @@ import { formatTimeIST } from "../lib/format";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { Modal } from "../components/ui";
+import PrescriptionSheet, { PRESCRIPTION_SHEET_PRINT_CSS } from "../components/PrescriptionSheet";
+import type { PrescriptionSheetProps } from "../components/PrescriptionSheet";
+import { buildHospaiPrintFooterCss } from "../lib/printViaIframe";
 import { apiFetch, reportError } from "../lib/api";
 import type { Notice } from "../types";
 import OpQueueTvDisplay from "./OpQueueTvDisplay";
@@ -41,7 +44,7 @@ export type QueueItem = {
 };
 
 
-export default function OpQueuePage({ setNotice, onOpenPatient, scopedDoctor }: Props) {
+export default function OpQueuePage({ setNotice, onOpenPatient, onNavigate, scopedDoctor }: Props) {
   // Queue list state -- starts empty and is populated from the real
   // /api/appointments fetch below; never seeded with fabricated patients.
   const [queue, setQueue] = useState<QueueItem[]>([]);
@@ -58,6 +61,26 @@ export default function OpQueuePage({ setNotice, onOpenPatient, scopedDoctor }: 
   // Interactive status dropdown state
   const [openStatusDropdownId, setOpenStatusDropdownId] = useState<string | null>(null);
   const [openActionDropdownId, setOpenActionDropdownId] = useState<string | null>(null);
+  const [openInfoDropdownId, setOpenInfoDropdownId] = useState<string | null>(null);
+
+  // Vitals modal state
+  const [vitalsPatient, setVitalsPatient] = useState<QueueItem | null>(null);
+  const [savingVitals, setSavingVitals] = useState(false);
+
+  // Recent Prescription modal state (opened from i dropdown -> Prescription)
+  const [rxModal, setRxModal] = useState<{ patient: QueueItem; loading: boolean; sheet: PrescriptionSheetProps | null; error?: string } | null>(null);
+  const rxSheetRef = useRef<HTMLDivElement | null>(null);
+  const [vitalsForm, setVitalsForm] = useState({
+    bp: "",
+    pulse: "",
+    temperature: "",
+    spo2: "",
+    respiratory_rate: "",
+    height: "",
+    weight: "",
+    pain_score: "",
+    blood_sugar: "",
+  });
 
   // Calling state animation
   const [callingId, setCallingId] = useState<string | null>(null);
@@ -79,9 +102,10 @@ export default function OpQueuePage({ setNotice, onOpenPatient, scopedDoctor }: 
   useEffect(() => {
     const handleOutsideClick = (e: MouseEvent) => {
       const target = e.target as HTMLElement;
-      if (!target.closest(".opq-status-dropdown-wrap") && !target.closest(".opq-action-dropdown-wrap")) {
+      if (!target.closest(".opq-status-dropdown-wrap") && !target.closest(".opq-action-dropdown-wrap") && !target.closest(".opq-info-dropdown-wrap")) {
         setOpenStatusDropdownId(null);
         setOpenActionDropdownId(null);
+        setOpenInfoDropdownId(null);
       }
     };
     document.addEventListener("click", handleOutsideClick);
@@ -421,6 +445,136 @@ export default function OpQueuePage({ setNotice, onOpenPatient, scopedDoctor }: 
     setNotice({ type: "info", message: "Filters reset to default view." });
   };
 
+  const handleOpenVitalsModal = (patient: QueueItem) => {
+    setVitalsPatient(patient);
+    setVitalsForm({
+      bp: "",
+      pulse: "",
+      temperature: "",
+      spo2: "",
+      respiratory_rate: "",
+      height: "",
+      weight: "",
+      pain_score: "",
+      blood_sugar: "",
+    });
+  };
+
+  const handleSaveVitals = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!vitalsPatient) return;
+    const uhid = (vitalsPatient.uhid || "").trim();
+    if (!uhid) {
+      setNotice({ type: "error", message: "Patient UHID is required to record vitals." });
+      return;
+    }
+    const hasAny = Object.values(vitalsForm).some((v) => v.trim() !== "");
+    if (!hasAny) {
+      setNotice({ type: "error", message: "Enter at least one vital sign." });
+      return;
+    }
+    setSavingVitals(true);
+    try {
+      await apiFetch(`/api/patients/${encodeURIComponent(uhid)}/vitals`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          bp: vitalsForm.bp || null,
+          pulse: vitalsForm.pulse || null,
+          temperature: vitalsForm.temperature || null,
+          spo2: vitalsForm.spo2 || null,
+          respiratory_rate: vitalsForm.respiratory_rate || null,
+          height: vitalsForm.height || null,
+          weight: vitalsForm.weight || null,
+          pain_score: vitalsForm.pain_score || null,
+          blood_sugar: vitalsForm.blood_sugar || null,
+        }),
+      });
+      setNotice({ type: "success", message: `Vitals recorded for ${vitalsPatient.name} (${uhid}).` });
+      setVitalsPatient(null);
+      setVitalsForm({
+        bp: "",
+        pulse: "",
+        temperature: "",
+        spo2: "",
+        respiratory_rate: "",
+        height: "",
+        weight: "",
+        pain_score: "",
+        blood_sugar: "",
+      });
+    } catch (err) {
+      reportError(setNotice, err);
+    } finally {
+      setSavingVitals(false);
+    }
+  };
+
+  const handleOpenRecentPrescription = async (patient: QueueItem) => {
+    const uhid = (patient.uhid || "").trim();
+    setRxModal({ patient, loading: true, sheet: null });
+    if (!uhid) {
+      setRxModal({ patient, loading: false, sheet: null, error: "Patient UHID is not available." });
+      return;
+    }
+    try {
+      const res = await apiFetch<{ prescriptions?: any[] }>(`/api/prescriptions?patient_id=${encodeURIComponent(uhid)}`);
+      const list = Array.isArray(res?.prescriptions) ? res.prescriptions : [];
+      const sorted = [...list].sort((a, b) => {
+        const tA = a.created_at ? new Date(a.created_at).getTime() : 0;
+        const tB = b.created_at ? new Date(b.created_at).getTime() : 0;
+        return (tB || Number(b.id) || 0) - (tA || Number(a.id) || 0);
+      });
+      const rx = sorted[0];
+      if (!rx) {
+        setRxModal({ patient, loading: false, sheet: null, error: "No recent prescription found for this patient." });
+        return;
+      }
+      setRxModal({
+        patient,
+        loading: false,
+        sheet: {
+          patientName: patient.name || "—",
+          dateTimeText: rx.created_at
+            ? `${new Date(rx.created_at).toISOString().slice(0, 10)} • ${formatTimeIST(rx.created_at)}`
+            : "",
+          patientUhid: rx.patient_id || uhid,
+          tokenText: rx.token_no ? `#Token ${rx.token_no}` : patient.token || "OPD Visit",
+          ageGenderText: patient.ageGender || "—",
+          doctorName: rx.doctor_name || patient.doctor || "",
+          department: rx.department || patient.department || "",
+          diagnosis: rx.diagnosis || "Under Evaluation",
+          labs: {
+            fbs: rx.lab_fbs,
+            ppbs: rx.lab_ppbs,
+            hba1c: rx.lab_hba1c,
+            tchol: rx.lab_tchol,
+            ldl: rx.lab_ldl,
+            tgl: rx.lab_tgl,
+            vitd: rx.lab_vitd,
+          },
+          medicines: Array.isArray(rx.medicines) ? rx.medicines : [],
+          labTests: rx.lab_tests,
+          advice: rx.advice,
+          followUpDate: rx.follow_up_date,
+        },
+      });
+    } catch (err) {
+      setRxModal({ patient, loading: false, sheet: null, error: "Unable to load recent prescription." });
+      reportError(setNotice, err);
+    }
+  };
+
+  const handlePrintRecentPrescription = () => {
+    const done = () => {
+      window.removeEventListener("afterprint", done);
+      document.body.classList.remove("opq-rx-printing");
+    };
+    document.body.classList.add("opq-rx-printing");
+    window.addEventListener("afterprint", done);
+    setTimeout(() => window.print(), 50);
+  };
+
   // Open on-screen Patient Details Modal without leaving Queue Management
   const handleOpenPatientDetails = async (patient: QueueItem) => {
     setDetailsPatient(patient);
@@ -713,6 +867,9 @@ export default function OpQueuePage({ setNotice, onOpenPatient, scopedDoctor }: 
               <th style={{ width: "12%" }}>Age / Gender</th>
               <th style={{ width: "16%" }}>Doctor</th>
               <th style={{ width: "13%" }}>Appointment Time</th>
+              <th style={{ width: "6%", textAlign: "center" }} title="Information">
+                <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 20, height: 20, borderRadius: "50%", border: "1.5px solid #64748b", fontSize: 12, fontWeight: 700, color: "#475569", lineHeight: 1 }}>i</span>
+              </th>
               <th style={{ width: "11%" }}>Status</th>
               <th style={{ width: "8%", textAlign: "center" }}>Actions</th>
             </tr>
@@ -721,6 +878,7 @@ export default function OpQueuePage({ setNotice, onOpenPatient, scopedDoctor }: 
             {filteredQueue.map((patient) => {
               const isStatusDropdownOpen = openStatusDropdownId === patient.id;
               const isActionDropdownOpen = openActionDropdownId === patient.id;
+              const isInfoDropdownOpen = openInfoDropdownId === patient.id;
               const isCalling = callingId === patient.id;
 
               return (
@@ -776,6 +934,111 @@ export default function OpQueuePage({ setNotice, onOpenPatient, scopedDoctor }: 
                     {patient.completedAt && (
                       <div style={{ fontSize: "11px", color: "#16a34a", fontWeight: 600 }}>Completed {formatTimeIST(patient.completedAt)}</div>
                     )}
+                  </td>
+
+                  {/* Info (i) Dropdown: Vitals & Prescription */}
+                  <td style={{ textAlign: "center" }}>
+                    <div className="opq-info-dropdown-wrap" style={{ position: "relative", display: "inline-flex", justifyContent: "center" }}>
+                      <button
+                        type="button"
+                        aria-label={`Info options for ${patient.name}`}
+                        title="Vitals & Prescription"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setOpenStatusDropdownId(null);
+                          setOpenActionDropdownId(null);
+                          setOpenInfoDropdownId(isInfoDropdownOpen ? null : patient.id);
+                        }}
+                        style={{
+                          width: 26,
+                          height: 26,
+                          borderRadius: "50%",
+                          border: "1.5px solid #1B3B5A",
+                          background: isInfoDropdownOpen ? "#1B3B5A" : "#f8fafc",
+                          color: isInfoDropdownOpen ? "#ffffff" : "#1B3B5A",
+                          fontSize: 13,
+                          fontWeight: 800,
+                          fontStyle: "italic",
+                          fontFamily: "Georgia, serif",
+                          display: "inline-flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          cursor: "pointer",
+                          lineHeight: 1,
+                        }}
+                      >
+                        i
+                      </button>
+
+                      {isInfoDropdownOpen && (
+                        <div
+                          onClick={(e) => e.stopPropagation()}
+                          style={{
+                            position: "absolute",
+                            top: "calc(100% + 4px)",
+                            left: "50%",
+                            transform: "translateX(-50%)",
+                            zIndex: 50,
+                            background: "#ffffff",
+                            border: "1px solid #cbd5e1",
+                            borderRadius: 8,
+                            boxShadow: "0 8px 24px rgba(15, 23, 42, 0.14)",
+                            minWidth: 150,
+                            padding: 4,
+                            textAlign: "left",
+                          }}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOpenInfoDropdownId(null);
+                              handleOpenVitalsModal(patient);
+                            }}
+                            style={{
+                              width: "100%",
+                              padding: "8px 12px",
+                              border: "none",
+                              background: "transparent",
+                              color: "#0f172a",
+                              fontSize: 13,
+                              fontWeight: 600,
+                              borderRadius: 6,
+                              cursor: "pointer",
+                              textAlign: "left",
+                              display: "block",
+                            }}
+                            onMouseEnter={(e) => { e.currentTarget.style.background = "#f1f5f9"; }}
+                            onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
+                          >
+                            Vitals
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOpenInfoDropdownId(null);
+                              void handleOpenRecentPrescription(patient);
+                            }}
+                            style={{
+                              width: "100%",
+                              padding: "8px 12px",
+                              border: "none",
+                              background: "transparent",
+                              color: "#0f172a",
+                              fontSize: 13,
+                              fontWeight: 600,
+                              borderRadius: 6,
+                              cursor: "pointer",
+                              textAlign: "left",
+                              display: "block",
+                            }}
+                            onMouseEnter={(e) => { e.currentTarget.style.background = "#f1f5f9"; }}
+                            onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
+                          >
+                            Prescription
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   </td>
 
                   {/* Interactive Status Dropdown Pill */}
@@ -894,7 +1157,7 @@ export default function OpQueuePage({ setNotice, onOpenPatient, scopedDoctor }: 
 
             {filteredQueue.length === 0 && (
               <tr>
-                <td colSpan={8} className="opq-empty-cell">
+                <td colSpan={9} className="opq-empty-cell">
                   No patients matching the selected filters. Click &quot;Clear&quot; to restore all queue items.
                 </td>
               </tr>
@@ -902,6 +1165,132 @@ export default function OpQueuePage({ setNotice, onOpenPatient, scopedDoctor }: 
           </tbody>
         </table>
       </div>
+
+      {/* Recent Prescription Modal (opened from i dropdown -> Prescription) */}
+      {rxModal && (
+        <div
+          className="opq-rx-modal"
+          style={{ position: "fixed", inset: 0, background: "rgba(15,23,42,0.55)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1000 }}
+          onClick={() => setRxModal(null)}
+        >
+          <style>{`
+            @media print {
+              body.opq-rx-printing * { visibility: hidden; }
+              body.opq-rx-printing .opq-rx-print-area,
+              body.opq-rx-printing .opq-rx-print-area * { visibility: visible; }
+              body.opq-rx-printing .opq-rx-modal,
+              body.opq-rx-printing .opq-rx-modal-box,
+              body.opq-rx-printing .opq-rx-print-area { position: static !important; overflow: visible !important; background: none !important; padding: 0 !important; border: none !important; height: auto !important; width: auto !important; box-shadow: none !important; }
+              ${PRESCRIPTION_SHEET_PRINT_CSS}
+              ${buildHospaiPrintFooterCss()}
+            }
+          `}</style>
+          <div
+            className="opq-rx-modal-box"
+            style={{ background: "#fff", borderRadius: "14px", padding: "16px 18px", width: "min(900px, 94vw)", height: "88vh", display: "flex", flexDirection: "column" }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", marginBottom: "10px" }}>
+              <h3 style={{ margin: 0, fontSize: "15px", fontWeight: 800, color: "#0f172a" }}>
+                Recent Prescription — {rxModal.patient.name} ({rxModal.patient.uhid || rxModal.patient.token})
+              </h3>
+              <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+                <button
+                  type="button"
+                  disabled={!rxModal.sheet}
+                  onClick={handlePrintRecentPrescription}
+                  style={{
+                    padding: "6px 14px",
+                    borderRadius: 8,
+                    border: "none",
+                    background: rxModal.sheet ? "#1B3B5A" : "#cbd5e1",
+                    color: "#fff",
+                    fontSize: 13,
+                    fontWeight: 700,
+                    cursor: rxModal.sheet ? "pointer" : "not-allowed",
+                  }}
+                >
+                  🖨 Print
+                </button>
+                <button
+                  type="button"
+                  aria-label="Close"
+                  onClick={() => setRxModal(null)}
+                  style={{ background: "none", border: "none", fontSize: "18px", cursor: "pointer", color: "#64748b", padding: "2px 6px" }}
+                >
+                  ✕
+                </button>
+              </div>
+            </div>
+            {rxModal.loading ? (
+              <p style={{ color: "#64748b", fontSize: "13px" }}>Loading recent prescription…</p>
+            ) : rxModal.error || !rxModal.sheet ? (
+              <div style={{ padding: "32px 16px", textAlign: "center", color: "#64748b", fontSize: "13.5px" }}>
+                {rxModal.error || "No recent prescription found."}
+              </div>
+            ) : (
+              <div className="opq-rx-print-area" style={{ flex: 1, overflow: "auto", background: "#f1f5f9", border: "1px solid #e2e8f0", borderRadius: "8px", padding: "16px" }}>
+                <PrescriptionSheet {...rxModal.sheet} sheetRef={rxSheetRef} />
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Vitals Modal (opened from the i dropdown -> Vitals) */}
+      <Modal
+        open={!!vitalsPatient}
+        onClose={() => setVitalsPatient(null)}
+        title={vitalsPatient ? `Vitals — ${vitalsPatient.name} (${vitalsPatient.uhid || vitalsPatient.token})` : "Vitals"}
+        className="ui-modal-wide"
+      >
+        {vitalsPatient && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+            <form onSubmit={handleSaveVitals}>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 12 }}>
+                {[
+                  { key: "bp", label: "BP (mmHg)", placeholder: "120/80" },
+                  { key: "pulse", label: "Pulse (bpm)", placeholder: "72" },
+                  { key: "temperature", label: "Temp (°F)", placeholder: "98.6" },
+                  { key: "spo2", label: "SpO2 (%)", placeholder: "98" },
+                  { key: "respiratory_rate", label: "Resp. Rate (/min)", placeholder: "16" },
+                  { key: "height", label: "Height (cm)", placeholder: "170" },
+                  { key: "weight", label: "Weight (kg)", placeholder: "65" },
+                  { key: "pain_score", label: "Pain (0-10)", placeholder: "0-10" },
+                  { key: "blood_sugar", label: "Blood Glucose (mg/dL)", placeholder: "100" },
+                ].map((f) => (
+                  <label key={f.key} style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, fontWeight: 600, color: "#334155" }}>
+                    <span>{f.label}</span>
+                    <input
+                      type="text"
+                      value={(vitalsForm as any)[f.key]}
+                      onChange={(e) => setVitalsForm((prev) => ({ ...prev, [f.key]: e.target.value }))}
+                      placeholder={f.placeholder}
+                      style={{ height: 36, padding: "0 10px", borderRadius: 8, border: "1px solid #cbd5e1", fontSize: 13 }}
+                    />
+                  </label>
+                ))}
+              </div>
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 14 }}>
+                <button
+                  type="button"
+                  onClick={() => setVitalsPatient(null)}
+                  style={{ padding: "8px 16px", borderRadius: 8, border: "none", background: "#e2e8f0", color: "#334155", fontWeight: 600, cursor: "pointer" }}
+                >
+                  Close
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingVitals}
+                  style={{ padding: "8px 18px", borderRadius: 8, border: "none", background: "#1B3B5A", color: "#ffffff", fontWeight: 700, cursor: savingVitals ? "not-allowed" : "pointer" }}
+                >
+                  {savingVitals ? "Saving..." : "Save Vitals"}
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
+      </Modal>
 
       {/* Patient Details Modal (Shows on-screen details when clicking UHID or Patient Name) */}
       <Modal

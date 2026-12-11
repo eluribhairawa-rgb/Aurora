@@ -755,7 +755,7 @@ export default function PatientJourneyPage({ setNotice, onNavigate, selectedPati
         <input
           type="text" value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && void handleSearch()}
-          placeholder="Search by patient name or UHID (e.g. PAT-20260920-0024)"
+          placeholder="Search by patient name or UHID (e.g. AWHC0001)"
           className="pharmacy-rx-search-input" style={{ flex: 1, maxWidth: "480px", height: "40px", padding: "0 14px" }}
         />
         <button type="button" onClick={() => void handleSearch()} disabled={searching} className="pharmacy-btn-teal" style={{ height: "40px", padding: "0 22px" }}>

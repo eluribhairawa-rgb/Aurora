@@ -1264,7 +1264,7 @@ export default function PharmacyIpDispense({ setNotice, onNavigate }: Props) {
               <div style={{ marginBottom: "1rem" }}>
                 <Input
                   type="text"
-                  placeholder="🔍 Type patient name, UHID (e.g. PAT-20260926-0075), IP No, Ward, or Bed..."
+                  placeholder="🔍 Type patient name, UHID (e.g. AWHC0001), IP No, Ward, or Bed..."
                   value={patientSearchQuery}
                   onChange={(e) => setPatientSearchQuery(e.target.value)}
                 />
@@ -1982,7 +1982,7 @@ export default function PharmacyIpDispense({ setNotice, onNavigate }: Props) {
           <div style={{ display: "flex", gap: "0.5rem", maxWidth: "500px", marginBottom: "1.5rem" }}>
             <Input
               type="text"
-              placeholder="Enter Patient UHID (e.g. PAT-20260926-0075)..."
+              placeholder="Enter Patient UHID (e.g. AWHC0001)..."
               value={returnPatientQuery}
               onChange={(e) => setReturnPatientQuery(e.target.value)}
               onKeyDown={(e) => {

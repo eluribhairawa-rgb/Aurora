@@ -910,7 +910,8 @@ def approve_refund_with_maker_checker(db: Session, hospital_id: int, refund_id: 
             raise HTTPException(status_code=409, detail=f"Cannot approve refund in status '{req['status']}'.")
 
         _, maker_checker = _get_approval_rule(cursor, hospital_id, "refund")
-        if maker_checker and req["requested_by"] == actor:
+        is_admin = (user.get("user_type") or "").strip().lower() in ("admin", "super_admin")
+        if maker_checker and not is_admin and req["requested_by"] == actor:
             raise HTTPException(
                 status_code=403,
                 detail="Maker-checker policy: you cannot approve a refund request you created.",
