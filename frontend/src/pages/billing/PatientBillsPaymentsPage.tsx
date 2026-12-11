@@ -307,11 +307,11 @@ export default function PatientBillsPaymentsPage({ setNotice, onNavigate, select
         },
       ],
     });
-    printViaIframe(html);
+    printViaIframe(html, { skipHeaderFooter: true });
   };
 
   /** Print all visit bills in a single clean invoice without invoice numbers,
-   * listing lab tests and service items directly under the shared HospAI header and footer. */
+   * omitting hospital header and footer for pre-printed letterheads. */
   const handlePrintAllBills = () => {
     const p = patientData?.patient;
     const bills: any[] = patientData?.bills || [];
@@ -389,7 +389,7 @@ export default function PatientBillsPaymentsPage({ setNotice, onNavigate, select
         <head>
           <title>Invoice - ${esc(p.name || p.patient_id)}</title>
           <style>
-            @page { size: A4 portrait; margin: 14mm; }
+            @page { size: A4 portrait; margin: 42mm 14mm 22mm 14mm; }
             * { box-sizing: border-box; }
             body { margin: 0; font-family: Arial, Helvetica, sans-serif; color: #111827; background: #fff; font-size: 12px; }
             .hospai-shared-report-row { display: none !important; }
@@ -562,7 +562,7 @@ export default function PatientBillsPaymentsPage({ setNotice, onNavigate, select
         </body>
       </html>
     `;
-    printViaIframe(html);
+    printViaIframe(html, { skipHeaderFooter: true });
   };
 
   const handleShareWhatsAppReceipt = (rcp: any) => {

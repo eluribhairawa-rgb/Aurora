@@ -465,7 +465,7 @@ def billing_advances_list(patient_id: str | None = None, admission_id: int | Non
                 inv_id = inv["id"]
                 mod = (inv.get("module") or "OP").upper()
                 item_names = []
-                if mod in ("LAB", "DIAGNOSTICS", "RADIOLOGY"):
+                if mod in ("LAB", "DIAGNOSTICS", "RADIOLOGY", "OTHER"):
                     cursor.execute("SELECT test_name FROM lab_bill_items WHERE invoice_id = ? ORDER BY sort_order, id", (inv_id,))
                     item_names = [r["test_name"] for r in cursor.fetchall() if r.get("test_name")]
                     if not item_names:

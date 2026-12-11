@@ -2119,8 +2119,8 @@ def get_patient_bills_and_history(db: Session, patient_id_or_q: str):
                     (inv_id,)
                 )
                 items = [dict(r) for r in cursor.fetchall()]
-            elif inv.get("module") in ("LAB", "DIAGNOSTICS", "RADIOLOGY"):
-                # Lab & Diagnostics billing writes its tests to lab_bill_items.
+            elif inv.get("module") in ("LAB", "DIAGNOSTICS", "RADIOLOGY", "OTHER"):
+                # Lab & Diagnostics and Service billing write their items to lab_bill_items.
                 cursor.execute(
                     "SELECT test_name as name, 1 as quantity, amount FROM lab_bill_items WHERE invoice_id = ? ORDER BY sort_order, id",
                     (inv_id,)

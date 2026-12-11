@@ -561,6 +561,17 @@ export default function DoctorPrescriptionPage({ setNotice, onOpenPatient, onNav
     return d.toLocaleDateString("en-CA");
   });
   const [sendToPharmacy, setSendToPharmacy] = useState(true);
+  const [printWithHeaderFooter, setPrintWithHeaderFooter] = useState(false);
+
+  const handlePrintSoftCopy = () => {
+    setPrintWithHeaderFooter(true);
+    const reset = () => setPrintWithHeaderFooter(false);
+    window.addEventListener("afterprint", reset, { once: true });
+    setTimeout(() => {
+      window.print();
+      setTimeout(reset, 500);
+    }, 80);
+  };
 
   // Search registered patients manually & Directory
   const [patientSearchTerm, setPatientSearchTerm] = useState("");
@@ -1821,7 +1832,14 @@ export default function DoctorPrescriptionPage({ setNotice, onOpenPatient, onNav
           .doctor-rx-sub-header {
             display: none !important;
           }
-          ${buildHospaiPrintFooterCss()}
+          ${!printWithHeaderFooter ? `
+          .rx-sheet-header,
+          .rx-sheet-header *,
+          .rx-sheet-footer,
+          .rx-sheet-footer * {
+            visibility: hidden !important;
+          }` : ""}
+          ${printWithHeaderFooter ? buildHospaiPrintFooterCss() : ""}
         }
       `}</style>
 
@@ -3382,8 +3400,23 @@ export default function DoctorPrescriptionPage({ setNotice, onOpenPatient, onNav
                   type="button"
                   className="rx-outline-btn"
                   style={{ padding: "5px 10px", fontSize: "12px" }}
+                  onClick={handlePrintSoftCopy}
+                  title="Save or print soft copy with hospital header and footer"
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                    <polyline points="14 2 14 8 20 8" />
+                    <line x1="16" y1="13" x2="8" y2="13" />
+                    <line x1="16" y1="17" x2="8" y2="17" />
+                  </svg>
+                  <span>Soft Copy</span>
+                </button>
+                <button
+                  type="button"
+                  className="rx-outline-btn"
+                  style={{ padding: "5px 10px", fontSize: "12px" }}
                   onClick={() => window.print()}
-                  title="Print official prescription document"
+                  title="Print on hospital letterhead (without header and footer)"
                 >
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                     <polyline points="6 9 6 2 18 2 18 9" />

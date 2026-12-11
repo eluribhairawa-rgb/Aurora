@@ -315,7 +315,13 @@ function applySharedHospaiPrintFrame(html: string): string {
   return appendSharedHospaiPrintFooter(output);
 }
 
-export function printViaIframe(html: string, frameId = "__hospai_print_frame__"): void {
+export function printViaIframe(
+  html: string,
+  options?: string | { frameId?: string; skipHeaderFooter?: boolean }
+): void {
+  const frameId = typeof options === "string" ? options : (options?.frameId ?? "__hospai_print_frame__");
+  const skipHeaderFooter = typeof options === "object" && !!options?.skipHeaderFooter;
+
   const existing = document.getElementById(frameId);
   if (existing) existing.remove();
 
@@ -327,7 +333,10 @@ export function printViaIframe(html: string, frameId = "__hospai_print_frame__")
   );
   document.body.appendChild(iframe);
 
-  const standardizedHtml = applySharedHospaiPrintFrame(html);
+  const letterheadMarginCss = `<style data-hospai-letterhead-space>@page { margin-top: 42mm !important; margin-bottom: 22mm !important; }</style>`;
+  const standardizedHtml = skipHeaderFooter
+    ? (html.includes("</head>") ? html.replace("</head>", `${letterheadMarginCss}</head>`) : `${letterheadMarginCss}${html}`)
+    : applySharedHospaiPrintFrame(html);
   const blob = new Blob([standardizedHtml], { type: "text/html;charset=utf-8" });
   const url = URL.createObjectURL(blob);
 

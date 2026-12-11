@@ -1327,7 +1327,12 @@ export default function PatientJourneyPage({ setNotice, onNavigate, selectedPati
               body.journey-rx-printing .journey-rx-modal-box,
               body.journey-rx-printing .journey-rx-print-area { position: static !important; overflow: visible !important; background: none !important; padding: 0 !important; border: none !important; height: auto !important; width: auto !important; box-shadow: none !important; }
               ${PRESCRIPTION_SHEET_PRINT_CSS}
-              ${buildHospaiPrintFooterCss()}
+              body.journey-rx-printing .rx-sheet-header,
+              body.journey-rx-printing .rx-sheet-header *,
+              body.journey-rx-printing .rx-sheet-footer,
+              body.journey-rx-printing .rx-sheet-footer * {
+                visibility: hidden !important;
+              }
             }
           `}</style>
           <div className="journey-rx-modal-box" style={{ background: "#fff", borderRadius: "14px", padding: "16px 18px", width: "min(900px, 94vw)", height: "88vh", display: "flex", flexDirection: "column" }} onClick={(e) => e.stopPropagation()}>

@@ -565,12 +565,14 @@ export default function OpQueuePage({ setNotice, onOpenPatient, onNavigate, scop
     }
   };
 
-  const handlePrintRecentPrescription = () => {
+  const handlePrintRecentPrescription = (softCopy = false) => {
     const done = () => {
       window.removeEventListener("afterprint", done);
       document.body.classList.remove("opq-rx-printing");
+      document.body.classList.remove("opq-rx-softcopy");
     };
     document.body.classList.add("opq-rx-printing");
+    if (softCopy) document.body.classList.add("opq-rx-softcopy");
     window.addEventListener("afterprint", done);
     setTimeout(() => window.print(), 50);
   };
@@ -1182,7 +1184,12 @@ export default function OpQueuePage({ setNotice, onOpenPatient, onNavigate, scop
               body.opq-rx-printing .opq-rx-modal-box,
               body.opq-rx-printing .opq-rx-print-area { position: static !important; overflow: visible !important; background: none !important; padding: 0 !important; border: none !important; height: auto !important; width: auto !important; box-shadow: none !important; }
               ${PRESCRIPTION_SHEET_PRINT_CSS}
-              ${buildHospaiPrintFooterCss()}
+              body.opq-rx-printing:not(.opq-rx-softcopy) .rx-sheet-header,
+              body.opq-rx-printing:not(.opq-rx-softcopy) .rx-sheet-header *,
+              body.opq-rx-printing:not(.opq-rx-softcopy) .rx-sheet-footer,
+              body.opq-rx-printing:not(.opq-rx-softcopy) .rx-sheet-footer * {
+                visibility: hidden !important;
+              }
             }
           `}</style>
           <div
@@ -1198,7 +1205,24 @@ export default function OpQueuePage({ setNotice, onOpenPatient, onNavigate, scop
                 <button
                   type="button"
                   disabled={!rxModal.sheet}
-                  onClick={handlePrintRecentPrescription}
+                  onClick={() => handlePrintRecentPrescription(true)}
+                  style={{
+                    padding: "6px 12px",
+                    borderRadius: 8,
+                    border: "1px solid #cbd5e1",
+                    background: "#fff",
+                    color: rxModal.sheet ? "#0f172a" : "#94a3b8",
+                    fontSize: 13,
+                    fontWeight: 700,
+                    cursor: rxModal.sheet ? "pointer" : "not-allowed",
+                  }}
+                >
+                  Soft Copy
+                </button>
+                <button
+                  type="button"
+                  disabled={!rxModal.sheet}
+                  onClick={() => handlePrintRecentPrescription(false)}
                   style={{
                     padding: "6px 14px",
                     borderRadius: 8,
