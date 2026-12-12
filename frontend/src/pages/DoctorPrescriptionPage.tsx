@@ -15,6 +15,7 @@ type Props = {
   onNavigate?: (pageId: string) => void;
   /** Doctor-linked login: prescriptions are always signed as this doctor (the API enforces it). */
   scopedDoctor?: string | null;
+  userType?: string | null;
 };
 
 export type QueueItem = {
@@ -437,7 +438,7 @@ export const FrequencyCombobox: React.FC<FrequencyComboboxProps> = ({
   );
 };
 
-export default function DoctorPrescriptionPage({ setNotice, onOpenPatient, onNavigate, scopedDoctor }: Props) {
+export default function DoctorPrescriptionPage({ setNotice, onOpenPatient, onNavigate, scopedDoctor, userType }: Props) {
   // Today's date
   const [selectedDate, setSelectedDate] = useState(() => new Date().toLocaleDateString("en-CA"));
 
@@ -562,6 +563,62 @@ export default function DoctorPrescriptionPage({ setNotice, onOpenPatient, onNav
   });
   const [sendToPharmacy, setSendToPharmacy] = useState(true);
   const [printWithHeaderFooter, setPrintWithHeaderFooter] = useState(false);
+  const [editingRxId, setEditingRxId] = useState<number | null>(null);
+  const [editingRxLabel, setEditingRxLabel] = useState<string>("");
+
+  const isAdminOrSuperAdmin =
+    (userType || "").toLowerCase() === "admin" || (userType || "").toLowerCase() === "super_admin";
+  const canEditPrescription = (rx: any): boolean => {
+    if (!rx?.id) return false;
+    if (isAdminOrSuperAdmin) return true;
+    if (!rx?.created_at) return false;
+    const todayIst = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+    const rxIst = new Date(rx.created_at).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+    return rxIst === todayIst;
+  };
+
+  const handleStartEditRx = (rx: any) => {
+    if (!canEditPrescription(rx)) return;
+    setEditingRxId(Number(rx.id));
+    const rxDate = rx.created_at ? new Date(rx.created_at).toLocaleDateString("en-IN") : "";
+    const rxTime = rx.created_at ? formatTimeIST(rx.created_at) : "";
+    setEditingRxLabel([rxDate, rxTime].filter(Boolean).join(" • "));
+    if (!scopedDoctor && rx.doctor_name) setDoctorNameState(rx.doctor_name);
+    if (rx.department) setDepartment(rx.department);
+    if (rx.appointment_id) setAppointmentId(Number(rx.appointment_id));
+    setDiagnosis(rx.diagnosis || "");
+    setLabTests(rx.lab_tests || "");
+    setAdvice(rx.advice || "");
+    setFollowUpDate(rx.follow_up_date || "");
+    setLabFbs(rx.lab_fbs || "");
+    setLabPpbs(rx.lab_ppbs || "");
+    setLabHba1c(rx.lab_hba1c || "");
+    setLabTchol(rx.lab_tchol || "");
+    setLabLdl(rx.lab_ldl || "");
+    setLabTgl(rx.lab_tgl || "");
+    setLabVitd(rx.lab_vitd || "");
+    const rawMeds = Array.isArray(rx.medicines) ? rx.medicines.filter((m: any) => (m.medicine_name || "").trim()) : [];
+    setMedicines(
+      rawMeds.length > 0
+        ? rawMeds.map((m: any, i: number) => ({
+            id: `edit-med-${rx.id}-${i}`,
+            medicine_name: m.medicine_name || "",
+            dosage: m.dosage || "",
+            frequency: m.frequency || "",
+            duration: m.duration || "",
+            instructions: m.instructions || "",
+            is_custom: !!m.is_custom,
+          }))
+        : [{ id: "med-1", medicine_name: "", dosage: "", frequency: "", duration: "", instructions: "" }]
+    );
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    setNotice({ type: "info", message: "Loaded prescription into the editor. Save changes when ready." });
+  };
+
+  const handleCancelEditRx = () => {
+    setEditingRxId(null);
+    setEditingRxLabel("");
+  };
 
   const handlePrintSoftCopy = () => {
     setPrintWithHeaderFooter(true);
@@ -1379,6 +1436,8 @@ export default function DoctorPrescriptionPage({ setNotice, onOpenPatient, onNav
     d.setDate(d.getDate() + 5);
     setFollowUpDate(d.toLocaleDateString("en-CA"));
     setSendToPharmacy(true);
+    setEditingRxId(null);
+    setEditingRxLabel("");
     setPatientSearchTerm("");
     setSearchResults([]);
     setOcrFileName("");
@@ -1449,10 +1508,16 @@ export default function DoctorPrescriptionPage({ setNotice, onOpenPatient, onNav
         },
       };
 
-      const saved = await apiFetch<{ ip_order?: { indent_no: string; items: number } | null }>("/api/prescriptions", {
-        method: "POST",
-        body: JSON.stringify(prescPayload),
-      });
+      const saved = await apiFetch<{ ip_order?: { indent_no: string; items: number } | null }>(
+        editingRxId ? `/api/prescriptions/${editingRxId}` : "/api/prescriptions",
+        {
+          method: editingRxId ? "PUT" : "POST",
+          body: JSON.stringify(prescPayload),
+        }
+      );
+      const wasEditing = editingRxId !== null;
+      setEditingRxId(null);
+      setEditingRxLabel("");
       if (patientUhid.trim()) {
         void fetchPatientPreviousPrescriptions(patientUhid.trim());
       }
@@ -1508,9 +1573,11 @@ export default function DoctorPrescriptionPage({ setNotice, onOpenPatient, onNav
       // 4. Success Toast Notification
       setNotice({
         type: "success",
-        message: saved?.ip_order
-          ? `Prescription saved for admitted patient ${completedName}. ${saved.ip_order.items} medicine(s) sent to Pharmacy > IP Dispense as medication order ${saved.ip_order.indent_no}.`
-          : `Consultation completed for Token #${completedToken || "1"} (${completedName})! Prescription generated and status successfully reflected under Queue Management.`,
+        message: wasEditing
+          ? `Prescription updated successfully for ${completedName}!`
+          : saved?.ip_order
+            ? `Prescription saved for admitted patient ${completedName}. ${saved.ip_order.items} medicine(s) sent to Pharmacy > IP Dispense as medication order ${saved.ip_order.indent_no}.`
+            : `Consultation completed for Token #${completedToken || "1"} (${completedName})! Prescription generated and status successfully reflected under Queue Management.`,
       });
 
       // 5. If print was requested, open print dialog and clear form after print; otherwise clear immediately
@@ -1574,17 +1641,22 @@ export default function DoctorPrescriptionPage({ setNotice, onOpenPatient, onNav
         },
       };
 
-      await apiFetch("/api/prescriptions", {
-        method: "POST",
+      await apiFetch(editingRxId ? `/api/prescriptions/${editingRxId}` : "/api/prescriptions", {
+        method: editingRxId ? "PUT" : "POST",
         body: JSON.stringify(prescPayload),
       });
+      const wasEditingDraft = editingRxId !== null;
+      setEditingRxId(null);
+      setEditingRxLabel("");
       if (patientUhid.trim()) {
         void fetchPatientPreviousPrescriptions(patientUhid.trim());
       }
 
       setNotice({
         type: "success",
-        message: `Prescription draft saved successfully for ${patientName}.`,
+        message: wasEditingDraft
+          ? `Prescription updated successfully for ${patientName}.`
+          : `Prescription draft saved successfully for ${patientName}.`,
       });
     } catch (error) {
       reportError(setNotice, error as { message?: string; status?: number }, "Failed to save prescription draft.");
@@ -2572,6 +2644,38 @@ export default function DoctorPrescriptionPage({ setNotice, onOpenPatient, onNav
               </div>
             </div>
 
+            {editingRxId !== null && (
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: "10px",
+                  flexWrap: "wrap",
+                  background: "#EFF6FF",
+                  border: "1px solid #93C5FD",
+                  borderRadius: "8px",
+                  padding: "10px 14px",
+                  marginBottom: "12px",
+                  fontSize: "13px",
+                  color: "#1E3A8A",
+                }}
+              >
+                <span>
+                  <strong>Editing Saved Prescription</strong>
+                  {editingRxLabel ? ` (${editingRxLabel})` : ""}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleCancelEditRx}
+                  className="doctor-rx-queue-btn"
+                  style={{ padding: "4px 10px", fontSize: "12px" }}
+                >
+                  Cancel Edit
+                </button>
+              </div>
+            )}
+
             {/* Quick Lookup Bar */}
             <form onSubmit={handleSearchRegisteredPatients} style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "14px" }}>
               <input
@@ -3462,7 +3566,15 @@ export default function DoctorPrescriptionPage({ setNotice, onOpenPatient, onNav
                 <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
                 <polyline points="22 4 12 14.01 9 11.01" />
               </svg>
-              <span>{submitting ? "Saving & Completing..." : "Complete Consultation"}</span>
+              <span>
+                {submitting
+                  ? editingRxId !== null
+                    ? "Updating Prescription..."
+                    : "Saving & Completing..."
+                  : editingRxId !== null
+                    ? "Update Prescription"
+                    : "Complete Consultation"}
+              </span>
             </button>
 
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
@@ -3642,6 +3754,17 @@ export default function DoctorPrescriptionPage({ setNotice, onOpenPatient, onNav
                   </div>
 
                   <div style={{ display: "flex", gap: "8px", paddingTop: "8px", borderTop: "1px solid #EFF3F7", justifyContent: "flex-end" }}>
+                    {canEditPrescription(rx) && (
+                      <button
+                        type="button"
+                        onClick={() => handleStartEditRx(rx)}
+                        className="doctor-rx-queue-btn"
+                        style={{ padding: "5px 12px", fontSize: "12px", borderColor: "#1B3B5A", color: "#1B3B5A" }}
+                        title={isAdminOrSuperAdmin ? "Edit prescription" : "Edit today's prescription"}
+                      >
+                        <span>Edit</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => setPreviewOlderRx(rx)}

@@ -29,6 +29,7 @@ export default function PatientBillsPaymentsPage({ setNotice, onNavigate, select
 
   const [patientData, setPatientData] = useState<any>(null);
   const [selectedBills, setSelectedBills] = useState<Record<number, boolean>>({});
+  const [printSelectedBills, setPrintSelectedBills] = useState<Record<number, boolean>>({});
   const [expandedBillId, setExpandedBillId] = useState<number | null>(null);
 
   // Payment Form State
@@ -111,7 +112,7 @@ export default function PatientBillsPaymentsPage({ setNotice, onNavigate, select
         setPatientData({ ...res, receipts });
         localStorage.removeItem("selected_billing_patient");
 
-        // Automatically select unpaid bills
+        // Automatically select unpaid bills for payment, and all bills for printing
         const unpaid = (res.bills || []).filter((b: any) => Number(b.due_amount ?? b.balance ?? 0) > 0);
         const sel: Record<number, boolean> = {};
         unpaid.forEach((b: any) => {
@@ -119,6 +120,13 @@ export default function PatientBillsPaymentsPage({ setNotice, onNavigate, select
           sel[bId] = true;
         });
         setSelectedBills(sel);
+
+        const printSel: Record<number, boolean> = {};
+        (res.bills || []).forEach((b: any) => {
+          const bId = Number(b.id ?? b.invoice_id);
+          printSel[bId] = true;
+        });
+        setPrintSelectedBills(printSel);
 
         const totalDue = unpaid.reduce((sum: number, b: any) => sum + Number(b.due_amount ?? b.balance ?? 0), 0);
         setAmountReceived(String(totalDue));
@@ -165,6 +173,25 @@ export default function PatientBillsPaymentsPage({ setNotice, onNavigate, select
 
   const displayedBills =
     activeTab === "unpaid" ? unpaidBills : activeTab === "paid" ? paidBills : allBills;
+
+  const selectedPrintCount = allBills.filter((b: any) => printSelectedBills[Number(b.id ?? b.invoice_id)]).length;
+
+  const togglePrintBill = (id: number) => {
+    setPrintSelectedBills((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const togglePrintSelectAll = () => {
+    const allDisplayedChecked =
+      displayedBills.length > 0 &&
+      displayedBills.every((b: any) => printSelectedBills[Number(b.id ?? b.invoice_id)]);
+    setPrintSelectedBills((prev) => {
+      const next = { ...prev };
+      displayedBills.forEach((b: any) => {
+        next[Number(b.id ?? b.invoice_id)] = !allDisplayedChecked;
+      });
+      return next;
+    });
+  };
 
   // Toggle selection
   const toggleSelectBill = (id: number) => {
@@ -310,12 +337,17 @@ export default function PatientBillsPaymentsPage({ setNotice, onNavigate, select
     printViaIframe(html, { skipHeaderFooter: true });
   };
 
-  /** Print all visit bills in a single clean invoice without invoice numbers,
+  /** Print selected visit bills (default all) in a single clean invoice without invoice numbers,
    * omitting hospital header and footer for pre-printed letterheads. */
   const handlePrintAllBills = () => {
     const p = patientData?.patient;
-    const bills: any[] = patientData?.bills || [];
-    if (!p || bills.length === 0) return;
+    const allVisitBills: any[] = patientData?.bills || [];
+    const bills: any[] = allVisitBills.filter((b: any) => printSelectedBills[Number(b.id ?? b.invoice_id)]);
+    if (!p || allVisitBills.length === 0) return;
+    if (bills.length === 0) {
+      setNotice({ type: "warning", message: "Select at least one bill to print." });
+      return;
+    }
 
     const esc = (v: any) =>
       String(v ?? "—")
@@ -373,7 +405,9 @@ export default function PatientBillsPaymentsPage({ setNotice, onNavigate, select
       }
     }
 
-    const payments: any[] = patientData?.recent_payments || patientData?.receipts || [];
+    const selectedBillIdSet = new Set(bills.map((b: any) => Number(b.id ?? b.invoice_id)));
+    const allPayments: any[] = patientData?.recent_payments || patientData?.receipts || [];
+    const payments: any[] = allPayments.filter((r) => r.invoice_id == null || selectedBillIdSet.has(Number(r.invoice_id)));
     const modesText = payments.length
       ? Array.from(new Set(payments.map((r) => formatMode(r.mode || r.payment_mode)))).join(", ")
       : "Cash";
@@ -792,15 +826,18 @@ export default function PatientBillsPaymentsPage({ setNotice, onNavigate, select
                 <button
                   type="button"
                   className="billing-btn-table-outline"
+                  disabled={selectedPrintCount === 0}
                   onClick={handlePrintAllBills}
-                  title="Print or save as PDF: every bill of this patient with totals and payments"
+                  title="Print or save as PDF: selected bills of this patient with totals and payments"
                 >
                   <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2">
                     <polyline points="6 9 6 2 18 2 18 9" />
                     <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
                     <rect x="6" y="14" width="12" height="8" />
                   </svg>
-                  Print all bills
+                  {selectedPrintCount === allBills.length
+                    ? "Print all bills"
+                    : `Print selected (${selectedPrintCount})`}
                 </button>
               )}
             </div>
@@ -871,6 +908,17 @@ export default function PatientBillsPaymentsPage({ setNotice, onNavigate, select
                       <th>Net bill</th>
                       <th>Applied</th>
                       <th>Balance</th>
+                      <th style={{ width: "64px", textAlign: "center" }} title="Select bills to print">
+                        <label style={{ display: "inline-flex", alignItems: "center", gap: "4px", cursor: "pointer", fontSize: "0.75rem", fontWeight: 700 }}>
+                          <input
+                            type="checkbox"
+                            checked={displayedBills.length > 0 && displayedBills.every((b: any) => printSelectedBills[Number(b.id ?? b.invoice_id)])}
+                            onChange={togglePrintSelectAll}
+                            style={{ cursor: "pointer", width: "15px", height: "15px", accentColor: "#1B3B5A" }}
+                          />
+                          Print
+                        </label>
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
@@ -927,6 +975,15 @@ export default function PatientBillsPaymentsPage({ setNotice, onNavigate, select
                           <td style={{ color: "#64748b" }}>₹{fmt(bPaid)}</td>
                           <td style={{ fontWeight: 700, color: bDue > 0 ? "#0f172a" : "#10b981" }}>
                             ₹{fmt(bDue)}
+                          </td>
+                          <td onClick={(e) => e.stopPropagation()} style={{ textAlign: "center" }}>
+                            <input
+                              type="checkbox"
+                              checked={!!printSelectedBills[bId]}
+                              onChange={() => togglePrintBill(bId)}
+                              aria-label={`Select bill ${bId} for print`}
+                              style={{ cursor: "pointer", width: "16px", height: "16px", accentColor: "#1B3B5A" }}
+                            />
                           </td>
                         </tr>
                       );

@@ -586,6 +586,128 @@ def prescriptions_create(payload: dict = Body(...), db: Session = Depends(get_db
             raise HTTPException(status_code=500, detail=f"Failed to save prescription: {e}")
 
 
+@router.put("/prescriptions/{prescription_id}")
+def prescriptions_update(
+    prescription_id: int,
+    request: Request,
+    payload: dict = Body(...),
+    db: Session = Depends(get_db),
+    user: dict = Depends(require_permissions("patients.write")),
+    scope: set | None = Depends(patient_scope),
+):
+    with legacy_sql.get_connection(db) as conn:
+        try:
+            cursor = conn.cursor()
+            cursor.execute(
+                """
+                SELECT id, patient_id, appointment_id, doctor_name, dispense_status,
+                       DATE(created_at AT TIME ZONE 'Asia/Kolkata') = DATE(CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Kolkata') AS is_today
+                FROM prescriptions
+                WHERE id = ?
+                """,
+                (prescription_id,),
+            )
+            existing = cursor.fetchone()
+            if not existing:
+                raise HTTPException(status_code=404, detail="Prescription not found")
+
+            patient_id = existing["patient_id"]
+            ensure_patient_allowed(scope, patient_id)
+
+            own_doctor = security.scoped_doctor_name(user)
+            if own_doctor:
+                if (existing["doctor_name"] or "").strip().lower() != own_doctor.lower():
+                    raise HTTPException(status_code=403, detail="You can only edit your own prescriptions.")
+                payload["doctor_name"] = own_doctor
+
+            user_type = str(user.get("user_type") or "").strip().lower()
+            is_admin = user_type in ("admin", "super_admin")
+            if not is_admin and not existing["is_today"]:
+                raise HTTPException(
+                    status_code=403,
+                    detail="Doctors can only edit prescriptions on the same day they were created. Contact an Admin or Super Admin to edit older prescriptions.",
+                )
+
+            medicines = payload.get("medicines", [])
+            has_medicines = any((m.get("medicine_name") or m.get("medicine") or "").strip() for m in medicines)
+            sends_to_pharmacy = bool(payload.get("send_to_pharmacy")) and payload.get("complete_consultation", True) is not False and has_medicines
+            current_dispense = (existing["dispense_status"] or "not_sent").lower()
+            if current_dispense in ("dispensed", "partially_dispensed"):
+                dispense_status = current_dispense
+            else:
+                dispense_status = "sent_to_pharmacy" if sends_to_pharmacy else "not_sent"
+
+            cursor.execute(
+                """
+                UPDATE prescriptions
+                SET doctor_name = ?, department = ?, diagnosis = ?, lab_tests = ?, advice = ?, follow_up_date = ?,
+                    lab_fbs = ?, lab_ppbs = ?, lab_hba1c = ?, lab_tchol = ?, lab_ldl = ?, lab_tgl = ?, lab_vitd = ?,
+                    dispense_status = ?
+                WHERE id = ?
+                """,
+                (
+                    payload.get("doctor_name") or existing["doctor_name"],
+                    payload.get("department"),
+                    payload.get("diagnosis"),
+                    payload.get("lab_tests"),
+                    payload.get("advice"),
+                    payload.get("follow_up_date") or None,
+                    payload.get("lab_fbs") or None,
+                    payload.get("lab_ppbs") or None,
+                    payload.get("lab_hba1c") or None,
+                    payload.get("lab_tchol") or None,
+                    payload.get("lab_ldl") or None,
+                    payload.get("lab_tgl") or None,
+                    payload.get("lab_vitd") or None,
+                    dispense_status,
+                    prescription_id,
+                ),
+            )
+            cursor.execute("DELETE FROM prescription_medicines WHERE prescription_id = ?", (prescription_id,))
+            for med in medicines:
+                med_name = med.get("medicine_name") or med.get("medicine") or ""
+                if not med_name:
+                    continue
+                cursor.execute(
+                    """
+                    INSERT INTO prescription_medicines (prescription_id, medicine_name, dosage, frequency, duration, instructions, is_custom, freq_custom)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        prescription_id,
+                        med_name,
+                        med.get("dosage") or "",
+                        med.get("frequency") or "",
+                        med.get("duration") or "",
+                        med.get("instructions"),
+                        1 if med.get("is_custom") else 0,
+                        med.get("freq_custom") or None,
+                    ),
+                )
+            conn.commit()
+            vitals_saved = False
+            vitals_in = payload.get("vitals")
+            if isinstance(vitals_in, dict) and any(vitals_in.get(k) not in (None, "") for k in ("bp", "pulse", "temperature", "weight", "height", "spo2")):
+                try:
+                    vitals_saved = bool(lq.add_patient_vitals(db, patient_id, vitals_in))
+                except Exception:
+                    vitals_saved = False
+            log_audit_event(db, user, client_ip(request), "update", "prescriptions", str(prescription_id), {
+                "patient_id": patient_id,
+                "edited_by_role": user_type,
+            })
+            return {"success": True, "prescription_id": prescription_id, "vitals_saved": vitals_saved}
+        except HTTPException:
+            conn.rollback()
+            raise
+        except ValueError as e:
+            conn.rollback()
+            raise HTTPException(status_code=400, detail=str(e))
+        except Exception as e:
+            conn.rollback()
+            raise HTTPException(status_code=500, detail=f"Failed to update prescription: {e}")
+
+
 @router.get("/prescriptions/suggestions")
 def prescriptions_suggestions(diagnosis: str | None = None, doctor_name: str | None = None, db: Session = Depends(get_db),
                                user: dict = Depends(require_permissions("patients.read"))):
