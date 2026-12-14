@@ -880,10 +880,10 @@ export default function DoctorPrescriptionPage({ setNotice, onOpenPatient, onNav
     void fetchLiveQueue();
   }, [selectedDate]);
 
-  // Also pre-fetch common inventory medicines if available
-  const [pharmacyMeds, setPharmacyMeds] = useState<{ medicine_name?: string; brand_name?: string }[]>([]);
+  // Pre-fetch inventory medicine names for autocomplete (from pharmacy_inventory + medicines master).
+  const [pharmacyMeds, setPharmacyMeds] = useState<{ name: string; qty_available?: number }[]>([]);
   useEffect(() => {
-    apiFetch<{ medicines?: any[] }>("/api/pharmacy/medicines")
+    apiFetch<{ medicines?: { name: string; qty_available?: number }[] }>("/api/prescriptions/inventory-medicines")
       .then((res) => {
         if (res?.medicines && Array.isArray(res.medicines)) {
           setPharmacyMeds(res.medicines);
@@ -3326,6 +3326,7 @@ export default function DoctorPrescriptionPage({ setNotice, onOpenPatient, onNav
                         <input
                           type="text"
                           className="table-input"
+                          list="doctor-rx-inventory-medicines"
                           placeholder="Medicine name..."
                           value={med.medicine_name}
                           onChange={(e) => handleUpdateMedicine(med.id, "medicine_name", e.target.value)}
@@ -3392,6 +3393,13 @@ export default function DoctorPrescriptionPage({ setNotice, onOpenPatient, onNav
                   ))}
                 </tbody>
               </table>
+              <datalist id="doctor-rx-inventory-medicines">
+                {pharmacyMeds.map((pm) => (
+                  <option key={pm.name} value={pm.name}>
+                    {pm.qty_available && pm.qty_available > 0 ? `In stock: ${pm.qty_available}` : "Inventory"}
+                  </option>
+                ))}
+              </datalist>
             </div>
           </div>
 

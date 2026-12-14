@@ -17,13 +17,42 @@ import DateCalendarPicker, { toIsoDate, parseIsoDate } from "../components/DateC
 import { KpiCard } from "../components/DashboardWidgets";
 import RoleDashboard, { isExecutiveDashboardUser } from "./dashboard/RoleDashboard";
 
+type RevenueRevision = {
+  id?: number;
+  invoice_id?: number;
+  invoice_no: string;
+  patient_id?: string | null;
+  patient_name: string;
+  category?: string;
+  old_services: string;
+  new_services: string;
+  old_total: number;
+  new_total: number;
+  old_paid: number;
+  new_paid: number;
+  amount_diff: number;
+  reason?: string | null;
+  edited_by?: string | null;
+  at?: string | null;
+};
+
 type RevenueBreakdown = {
   date: string; period: "today" | "month"; total: number; collected: number; outstanding: number;
   rows: { key: string; label: string; amount: number; count: number }[];
+  revisions?: RevenueRevision[];
 };
 type RevenueDrill = {
   category: string; label: string; total: number;
-  entries: { at: string | null; patient_id?: string | null; patient_name: string; reference?: string | null; amount: number; mode?: string | null; payer?: string | null }[];
+  entries: {
+    at: string | null; patient_id?: string | null; patient_name: string; reference?: string | null;
+    amount: number; mode?: string | null; payer?: string | null;
+    revision?: {
+      old_services: string; new_services: string; old_total: number; new_total: number;
+      old_paid: number; new_paid: number; amount_diff: number; reason?: string | null;
+      edited_by?: string | null; at?: string | null;
+    };
+  }[];
+  revisions?: RevenueRevision[];
 };
 
 type PaymentModeDrill = {
@@ -1160,7 +1189,7 @@ function ExecutiveDashboard({
         onClose={() => setRevenuePopup(null)}
         title={revenuePopupTitle}
         description={`Dashboard revenue details for ${currentDateLabel}`}
-        className="hosp-revenue-pop-modal"
+        className="hosp-revenue-pop-modal ui-modal-wide"
       >
         <div className="hosp-revenue-pop-summary">
           <div>
@@ -1201,16 +1230,64 @@ function ExecutiveDashboard({
                       <td>{e.at ? new Date(e.at.replace(" ", "T")).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "-"}</td>
                       <td>{e.patient_name}</td>
                       <td>{e.patient_id || "-"}</td>
-                      <td>{e.reference || "-"}</td>
+                      <td>
+                        <div>{e.reference || "-"}</div>
+                        {e.revision && (
+                          <div style={{ fontSize: "11px", color: "#92400e", marginTop: "2px" }}>
+                            Replaced: {e.revision.old_services} → {e.revision.new_services} ({formatCurrency(e.revision.old_total)} → {formatCurrency(e.revision.new_total)})
+                          </div>
+                        )}
+                      </td>
                       <td>{e.mode || "-"}</td>
                       <td>{e.payer || (String(e.mode || "").toLowerCase() === "insurance" ? "Insurance" : "Self")}</td>
                       <td style={{ textAlign: "right" }}>{formatCurrency(e.amount)}</td>
                     </tr>
                   ))}
-                  {revenueDrill.entries.length === 0 && <tr><td colSpan={6} style={{ textAlign: "center", color: "#64748b" }}>No records for this line.</td></tr>}
+                  {revenueDrill.entries.length === 0 && <tr><td colSpan={7} style={{ textAlign: "center", color: "#64748b" }}>No records for this line.</td></tr>}
                 </tbody>
               </table>
             </div>
+            {(revenueDrill.revisions?.length || 0) > 0 && (
+              <div style={{ marginTop: "12px", borderTop: "1px solid #e2e8f0", paddingTop: "10px" }}>
+                <div style={{ fontSize: "12px", fontWeight: 700, color: "#92400e", marginBottom: "6px" }}>
+                  Replaced Services / Edited Bills ({revenueDrill.revisions!.length})
+                </div>
+                <div style={{ maxHeight: 180, overflowY: "auto" }}>
+                  <table className="hosp-revenue-drill-table">
+                    <thead>
+                      <tr>
+                        <th>Date &amp; time</th>
+                        <th>Patient</th>
+                        <th>Bill</th>
+                        <th>Replaced service</th>
+                        <th style={{ textAlign: "right" }}>Old → New</th>
+                        <th style={{ textAlign: "right" }}>Diff</th>
+                        <th>Note</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {revenueDrill.revisions!.map((r, i) => (
+                        <tr key={`${r.invoice_no}-${r.id ?? i}`}>
+                          <td style={{ whiteSpace: "nowrap" }}>{r.at ? new Date(r.at.replace(" ", "T")).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "-"}</td>
+                          <td style={{ whiteSpace: "nowrap" }}>{r.patient_name}<div style={{ fontSize: "11px", color: "#64748b" }}>{r.patient_id || "-"}</div></td>
+                          <td style={{ whiteSpace: "nowrap" }}>{r.invoice_no}</td>
+                          <td>
+                            <span style={{ textDecoration: "line-through", color: "#64748b" }}>{r.old_services || "-"}</span>
+                            {" → "}
+                            <strong style={{ color: "#0f172a" }}>{r.new_services || "-"}</strong>
+                          </td>
+                          <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>{formatCurrency(r.old_total)} → {formatCurrency(r.new_total)}</td>
+                          <td style={{ textAlign: "right", whiteSpace: "nowrap", color: r.amount_diff >= 0 ? "#047857" : "#b91c1c", fontWeight: 700 }}>
+                            {r.amount_diff >= 0 ? "+" : ""}{formatCurrency(r.amount_diff)}
+                          </td>
+                          <td>{r.reason || "-"}{r.edited_by ? <div style={{ fontSize: "11px", color: "#64748b" }}>by {r.edited_by}</div> : null}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
           </div>
         ) : (
           <div className="hosp-revenue-pop-table">
@@ -1231,6 +1308,50 @@ function ExecutiveDashboard({
                 <strong>{formatCurrency(row.amount)}</strong>
               </button>
             ))}
+            {(revenueBreakdownData?.revisions?.length || 0) > 0 && (
+              <div style={{ marginTop: "14px", borderTop: "1px solid #e2e8f0", paddingTop: "10px" }}>
+                <div style={{ fontSize: "12px", fontWeight: 700, color: "#92400e", marginBottom: "6px" }}>
+                  Replaced Services / Edited Bills ({revenueBreakdownData!.revisions!.length})
+                </div>
+                <div style={{ maxHeight: 200, overflowY: "auto" }}>
+                  <table className="hosp-revenue-drill-table">
+                    <thead>
+                      <tr>
+                        <th>Date &amp; time</th>
+                        <th>Patient</th>
+                        <th>Bill</th>
+                        <th>Replaced service</th>
+                        <th style={{ textAlign: "right" }}>Old → New</th>
+                        <th style={{ textAlign: "right" }}>Paid</th>
+                        <th>Note</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {revenueBreakdownData!.revisions!.map((r, i) => (
+                        <tr key={`${r.invoice_no}-${r.id ?? i}`}>
+                          <td style={{ whiteSpace: "nowrap" }}>{r.at ? new Date(r.at.replace(" ", "T")).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "-"}</td>
+                          <td style={{ whiteSpace: "nowrap" }}>{r.patient_name}<div style={{ fontSize: "11px", color: "#64748b" }}>{r.patient_id || "-"}</div></td>
+                          <td style={{ whiteSpace: "nowrap" }}>{r.invoice_no}</td>
+                          <td>
+                            <span style={{ textDecoration: "line-through", color: "#64748b" }}>{r.old_services || "-"}</span>
+                            {" → "}
+                            <strong style={{ color: "#0f172a" }}>{r.new_services || "-"}</strong>
+                          </td>
+                          <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                            {formatCurrency(r.old_total)} → {formatCurrency(r.new_total)}
+                            <div style={{ fontSize: "11px", color: r.amount_diff >= 0 ? "#047857" : "#b91c1c", fontWeight: 700 }}>
+                              {r.amount_diff >= 0 ? "+" : ""}{formatCurrency(r.amount_diff)}
+                            </div>
+                          </td>
+                          <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>{formatCurrency(r.old_paid)} → {formatCurrency(r.new_paid)}</td>
+                          <td>{r.reason || "-"}{r.edited_by ? <div style={{ fontSize: "11px", color: "#64748b" }}>by {r.edited_by}</div> : null}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
           </div>
         )}
         <div className="hosp-revenue-pop-actions">

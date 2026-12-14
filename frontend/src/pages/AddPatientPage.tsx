@@ -29,6 +29,7 @@ function primaryDigitLimit(countryOption: string): number {
 }
 
 type Props = {
+  canEditBills?: boolean;
   onCreate?: (
     payload: Record<string, unknown>,
     setForm: Dispatch<SetStateAction<PatientForm>>,
@@ -62,7 +63,7 @@ const clampPainScore = (v: string): string => {
   return String(Math.min(10, parseInt(digits, 10)));
 };
 
-export default function AddPatientPage({ setNotice, onNavigate, onCreate }: Props) {
+export default function AddPatientPage({ setNotice, onNavigate, onCreate, canEditBills = false }: Props) {
   const [activeTab, setActiveTab] = useState<"registration" | "services">("registration");
   const [patientId, setPatientId] = useState<string | null>(null);
   const [nextUhid, setNextUhid] = useState<string>("");
@@ -1562,7 +1563,7 @@ export default function AddPatientPage({ setNotice, onNavigate, onCreate }: Prop
       </div>
 
       {activeTab === "services" ? (
-        <LabBillingPage setNotice={setNotice} onNavigate={onNavigate} canWrite={true} mode="services" embedded={true} />
+        <LabBillingPage setNotice={setNotice} onNavigate={onNavigate} canWrite={true} canEdit={canEditBills} mode="services" embedded={true} />
       ) : (
         <>
 

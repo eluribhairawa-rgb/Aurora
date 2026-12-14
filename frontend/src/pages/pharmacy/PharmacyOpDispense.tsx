@@ -12,10 +12,12 @@ import { printCreditNote } from "../../lib/creditNote";
 import type { CreditNote } from "../../lib/creditNote";
 import { cleanPercent } from "../../lib/discount";
 import { COUNTRY_CODE_RULES, COUNTRY_CODES, parsePhoneInput, validateMobileByCountry, withCountryCode, splitStoredPhone, toWhatsAppNumber } from "../../lib/phone";
+import PharmacyBillEditModal from "../../components/PharmacyBillEditModal";
 
 type Props = {
   setNotice: Dispatch<SetStateAction<Notice | null>>;
   onNavigate: (pageId: string) => void;
+  canEdit?: boolean;
 };
 
 type StockBatch = {
@@ -176,7 +178,8 @@ function matchRxBatches(name: string, batches: StockBatch[]): StockBatch[] {
   return exact.length ? exact : batches.filter((b) => names(b).some((n) => n.startsWith(q)));
 }
 
-export default function PharmacyOpDispense({ setNotice, onNavigate }: Props) {
+export default function PharmacyOpDispense({ setNotice, onNavigate, canEdit = false }: Props) {
+  const [editInvoiceId, setEditInvoiceId] = useState<number | null>(null);
   // Tabs: Dispense vs Dues vs Returns vs History
   const [activeTab, setActiveTab] = useState<"dispense" | "dues" | "returns" | "history">("dispense");
   const [dispenseHistory, setDispenseHistory] = useState<any[]>([]);
@@ -507,15 +510,15 @@ export default function PharmacyOpDispense({ setNotice, onNavigate }: Props) {
   // Filtered medicines and FEFO batch sorting
   const filteredBatches = useMemo(() => {
     const q = searchMedQuery.trim().toLowerCase();
-    if (!q) return [];
 
     const matches = allBatches.filter((b) => {
       const isNotExpired = !b.expiry_date || new Date(b.expiry_date) >= new Date();
       const hasStock = b.qty_available > 0 || (b.loose_units || 0) > 0;
-      const matchText = (b.medicine_name || "").toLowerCase().includes(q) ||
+      if (!hasStock || !isNotExpired) return false;
+      if (!q) return true;
+      return (b.medicine_name || "").toLowerCase().includes(q) ||
         (b.generic_name || "").toLowerCase().includes(q) ||
         (b.batch_no || "").toLowerCase().includes(q);
-      return matchText && hasStock && isNotExpired;
     });
 
     // FEFO: Sort by expiry date ascending
@@ -1757,7 +1760,7 @@ export default function PharmacyOpDispense({ setNotice, onNavigate }: Props) {
                         }
                       }}
                       onFocus={() => {
-                        if (searchMedQuery.trim()) setShowMedDropdown(true);
+                        setShowMedDropdown(true);
                       }}
                       placeholder="Search by Brand Name, Generic Name, Code, or scan Barcode..."
                       style={{ width: "100%", paddingRight: searchMedQuery ? "2.2rem" : "0.75rem" }}
@@ -1793,6 +1796,27 @@ export default function PharmacyOpDispense({ setNotice, onNavigate }: Props) {
                       </button>
                     )}
                   </div>
+                  {showMedDropdown && !selectedBatch && filteredBatches.length === 0 && searchMedQuery.trim() && (
+                    <div
+                      style={{
+                        position: "absolute",
+                        top: "100%",
+                        left: 0,
+                        right: 0,
+                        background: "#ffffff",
+                        border: "1px solid #cbd5e1",
+                        borderRadius: "8px",
+                        boxShadow: "0 10px 25px rgba(0,0,0,0.12)",
+                        zIndex: 50,
+                        padding: "0.65rem 0.85rem",
+                        marginTop: "4px",
+                        fontSize: "0.82rem",
+                        color: "#64748b",
+                      }}
+                    >
+                      No matching stock batch for <strong>"{searchMedQuery.trim()}"</strong> in inventory — you can keep typing the full medicine name.
+                    </div>
+                  )}
                   {showMedDropdown && !selectedBatch && filteredBatches.length > 0 && (
                     <div
                       style={{
@@ -2363,7 +2387,7 @@ export default function PharmacyOpDispense({ setNotice, onNavigate }: Props) {
             <table className="pharmacy-data-table" style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.875rem" }}>
               <thead>
                 <tr style={{ borderBottom: "2px solid #e2e8f0", textAlign: "left", color: "#64748b" }}>
-                  <th style={{ padding: "0.6rem 0.5rem" }}>Invoice #</th>
+                  <th style={{ padding: "0.6rem 0.5rem" }}>Medicine Name</th>
                   <th style={{ padding: "0.6rem 0.5rem" }}>Date</th>
                   <th style={{ padding: "0.6rem 0.5rem" }}>Patient UHID & Name</th>
                   <th style={{ padding: "0.6rem 0.5rem", textAlign: "right" }}>Total Bill</th>
@@ -2397,8 +2421,8 @@ export default function PharmacyOpDispense({ setNotice, onNavigate }: Props) {
                   const status = (inv.payment_status || "due").toLowerCase();
                   return (
                     <tr key={inv.id} style={{ borderBottom: "1px solid #f1f5f9" }}>
-                      <td style={{ padding: "0.6rem 0.5rem", fontWeight: 700, color: "#1B3B5A" }}>
-                        {inv.invoice_no}
+                      <td style={{ padding: "0.6rem 0.5rem", fontWeight: 700, color: "#1B3B5A" }} title={inv.invoice_no}>
+                        {inv.medicine_names || inv.invoice_no}
                       </td>
                       <td style={{ padding: "0.6rem 0.5rem", color: "#64748b", fontSize: "0.8rem" }}>
                         {inv.created_at ? new Date(inv.created_at).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "-"}
@@ -2438,7 +2462,22 @@ export default function PharmacyOpDispense({ setNotice, onNavigate }: Props) {
                           {status}
                         </span>
                       </td>
-                      <td style={{ padding: "0.6rem 0.5rem", textAlign: "center" }}>
+                      <td style={{ padding: "0.6rem 0.5rem", textAlign: "center", whiteSpace: "nowrap" }}>
+                        {canEdit && (
+                          <Button
+                            type="button"
+                            className="secondary"
+                            style={{
+                              padding: "0.3rem 0.65rem",
+                              fontSize: "0.78rem",
+                              fontWeight: 700,
+                              marginRight: "6px",
+                            }}
+                            onClick={() => setEditInvoiceId(inv.id)}
+                          >
+                            Edit
+                          </Button>
+                        )}
                         {due > 0 ? (
                           <Button
                             type="button"
@@ -2710,8 +2749,17 @@ export default function PharmacyOpDispense({ setNotice, onNavigate }: Props) {
                       ₹{totalVal.toFixed(2)}
                     </td>
                     <td style={{ padding: "0.5rem" }}>
-                      <div style={{ fontSize: "0.75rem", color: "#475569", fontWeight: 600 }}>
-                        {sale.invoice_no || (sale.invoice_id ? `INV-${sale.invoice_id}` : "-")}
+                      <div style={{ fontSize: "0.75rem", color: "#475569", fontWeight: 600, display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                        <span>{sale.invoice_no || (sale.invoice_id ? `INV-${sale.invoice_id}` : "-")}</span>
+                        {canEdit && sale.invoice_id && (
+                          <button
+                            type="button"
+                            onClick={() => setEditInvoiceId(Number(sale.invoice_id))}
+                            style={{ padding: "1px 7px", fontSize: "0.7rem", fontWeight: 700, borderRadius: "4px", border: "1px solid #cbd5e1", background: "#fff", color: "#1B3B5A", cursor: "pointer" }}
+                          >
+                            Edit
+                          </button>
+                        )}
                       </div>
                       {isDue ? (
                         <div style={{ display: "inline-flex", alignItems: "center", gap: "4px", marginTop: "2px" }}>
@@ -3022,6 +3070,15 @@ export default function PharmacyOpDispense({ setNotice, onNavigate }: Props) {
           </div>
         </Modal>
       )}
+      <PharmacyBillEditModal
+        invoiceId={editInvoiceId}
+        onClose={() => setEditInvoiceId(null)}
+        onSaved={() => {
+          void loadDues();
+          if (historyLoaded) void loadDispenseHistory();
+        }}
+        setNotice={setNotice}
+      />
     </div>
   );
 }

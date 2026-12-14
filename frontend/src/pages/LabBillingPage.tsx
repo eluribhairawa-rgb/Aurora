@@ -18,12 +18,26 @@ type Props = {
   setNotice: Dispatch<SetStateAction<Notice | null>>;
   onNavigate?: (page: string) => void;
   canWrite: boolean;
+  canEdit?: boolean;
   mode?: "lab" | "services";
   embedded?: boolean;
 };
 
 type TestRow = { key: number; test_name: string; amount: string };
 type PayRow = { key: number; mode: string; amount: string; reference: string };
+
+type BillRevision = {
+  old_services: string;
+  new_services: string;
+  old_total: number;
+  new_total: number;
+  old_paid: number;
+  new_paid: number;
+  amount_diff: number;
+  reason?: string | null;
+  edited_by?: string | null;
+  created_at?: string | null;
+};
 
 type LabBill = {
   id: number;
@@ -45,6 +59,8 @@ type LabBill = {
   created_by?: string | null;
   items: { test_name: string; amount: number }[];
   payments: { id: number; amount: number; mode: string; reference?: string | null; receipt_no?: string | null; created_at?: string | null }[];
+  revision_count?: number;
+  latest_revision?: BillRevision | null;
 };
 
 const MODES = [
@@ -153,7 +169,7 @@ function PaymentRows({ rows, setRows, due, disabled }: { rows: PayRow[]; setRows
   );
 }
 
-export default function LabBillingPage({ setNotice, onNavigate, canWrite, mode = "lab", embedded = false }: Props) {
+export default function LabBillingPage({ setNotice, onNavigate, canWrite, canEdit = false, mode = "lab", embedded = false }: Props) {
   const isServices = mode === "services";
   const { doctors } = useDoctorDirectory();
 
@@ -180,6 +196,16 @@ export default function LabBillingPage({ setNotice, onNavigate, canWrite, mode =
   const [collectBill, setCollectBill] = useState<LabBill | null>(null);
   const [collectRows, setCollectRows] = useState<PayRow[]>([newPay()]);
   const [collecting, setCollecting] = useState(false);
+
+  // Edit bill
+  const [editBill, setEditBill] = useState<LabBill | null>(null);
+  const [editTests, setEditTests] = useState<TestRow[]>([]);
+  const [editDoctor, setEditDoctor] = useState("");
+  const [editDiscountPct, setEditDiscountPct] = useState("");
+  const [editPayRows, setEditPayRows] = useState<PayRow[]>([]);
+  const [editPayAutoSync, setEditPayAutoSync] = useState(false);
+  const [editReason, setEditReason] = useState("");
+  const [editing, setEditing] = useState(false);
   const [catalogueTests, setCatalogueTests] = useState<Array<{ id: number; name: string; rate: number; active?: boolean }>>([]);
 
   useEffect(() => {
@@ -304,6 +330,103 @@ export default function LabBillingPage({ setNotice, onNavigate, canWrite, mode =
       reportError(setNotice, error as { message?: string; status?: number }, "Unable to record the payment.");
     } finally {
       setCollecting(false);
+    }
+  };
+
+  const editSubtotal = useMemo(() => round2(editTests.reduce((t, r) => t + (Number(r.amount) || 0), 0)), [editTests]);
+  const editPct = Math.min(100, Math.max(0, Number(editDiscountPct) || 0));
+  const editDiscount = round2((editSubtotal * editPct) / 100);
+  const editNet = round2(editSubtotal - editDiscount);
+  const editPaying = round2(editPayRows.reduce((t, r) => t + (Number(r.amount) || 0), 0));
+
+  // Keep a single payment line automatically synced to the updated net amount
+  // when editing a bill that was paid in full (just like the create-bill form).
+  useEffect(() => {
+    if (!editBill || !editPayAutoSync) return;
+    setEditPayRows((prev) =>
+      prev.length === 1 ? [{ ...prev[0], amount: editNet > 0 ? String(editNet) : "" }] : prev
+    );
+  }, [editNet, editBill, editPayAutoSync]);
+
+  const openEdit = (bill: LabBill) => {
+    setEditBill(bill);
+    setEditTests(
+      bill.items.length
+        ? bill.items.map((it) => ({ key: rowKey++, test_name: it.test_name, amount: String(it.amount) }))
+        : [newTest()]
+    );
+    setEditDoctor(bill.doctor_name || "");
+    const baseSub = Number(bill.subtotal || 0);
+    const derivedPct = baseSub > 0 && bill.discount > 0 ? round2((Number(bill.discount) / baseSub) * 100) : 0;
+    setEditDiscountPct(derivedPct > 0 ? String(derivedPct) : "");
+    const isSingleFullPayment = bill.due_amount <= 0.005 && bill.payments.length <= 1;
+    setEditPayAutoSync(isSingleFullPayment);
+    setEditPayRows(
+      bill.payments.length
+        ? bill.payments.map((p) => ({
+            key: rowKey++,
+            mode: (p.mode || "cash").toLowerCase(),
+            amount: String(p.amount),
+            reference: p.reference || "",
+          }))
+        : [newPay("cash", bill.paid_amount > 0 ? String(round2(bill.paid_amount)) : "")]
+    );
+    setEditReason("");
+  };
+
+  const updateEditTest = (key: number, patch: Partial<TestRow>) =>
+    setEditTests((prev) => prev.map((t) => (t.key === key ? { ...t, ...patch } : t)));
+
+  const submitEdit = async (andPrint: boolean) => {
+    if (!editBill) return;
+    const filled = editTests.filter((t) => t.test_name.trim() || t.amount);
+    if (filled.length === 0) {
+      setNotice({ type: "warning", message: `Add at least one ${isServices ? "service" : "test"} with its amount.` });
+      return;
+    }
+    const bad = filled.find((t) => !t.test_name.trim() || !(Number(t.amount) > 0));
+    if (bad) {
+      setNotice({
+        type: "warning",
+        message: bad.test_name.trim()
+          ? `Enter an amount for ${bad.test_name.trim()}.`
+          : `Enter the ${isServices ? "service" : "test"} name for every amount.`,
+      });
+      return;
+    }
+    if (editPaying > editNet + 0.004) {
+      setNotice({
+        type: "warning",
+        message: `Payments (${money(editPaying)}) are more than the updated net amount (${money(editNet)}).`,
+      });
+      return;
+    }
+    setEditing(true);
+    try {
+      const res = await apiFetch<{ bill: LabBill }>(`/api/lab-billing/bills/${editBill.id}`, {
+        method: "PUT",
+        body: JSON.stringify({
+          doctor_name: editDoctor.trim() || undefined,
+          discount_percent: editPct || 0,
+          items: filled.map((t) => ({ test_name: t.test_name.trim(), amount: Number(t.amount) })),
+          payments: editPayRows
+            .filter((r) => Number(r.amount) > 0)
+            .map((r) => ({ mode: r.mode, amount: Number(r.amount), reference: r.reference.trim() || undefined })),
+          reason: editReason.trim() || undefined,
+        }),
+      });
+      const updated = res.bill;
+      setNotice({
+        type: "success",
+        message: `Bill ${updated.invoice_no} updated · ${money(updated.total_amount)} billed · ${money(updated.paid_amount)} paid${updated.due_amount > 0 ? ` · ${money(updated.due_amount)} due` : ""}. Revenue dashboard has been adjusted.`,
+      });
+      setEditBill(null);
+      void loadBills();
+      if (andPrint) printLabBill(updated, mode);
+    } catch (error) {
+      reportError(setNotice, error as { message?: string; status?: number }, `Unable to update the ${isServices ? "service" : "lab"} bill.`);
+    } finally {
+      setEditing(false);
     }
   };
 
@@ -492,7 +615,17 @@ export default function LabBillingPage({ setNotice, onNavigate, canWrite, mode =
                   <tr key={b.id}>
                     <td style={{ whiteSpace: "nowrap" }}>{fmtDateTime(b.created_at)}</td>
                     <td style={{ fontWeight: 700, maxWidth: "260px" }} title={b.items.map((i) => i.test_name).join(", ")}>
-                      {b.items.slice(0, 3).map((i) => i.test_name).join(", ") || "-"}{b.items.length > 3 ? ` +${b.items.length - 3}` : ""}
+                      <div>
+                        {b.items.slice(0, 3).map((i) => i.test_name).join(", ") || "-"}{b.items.length > 3 ? ` +${b.items.length - 3}` : ""}
+                      </div>
+                      {b.latest_revision && (
+                        <div
+                          style={{ fontSize: "11px", fontWeight: 500, color: "#92400e", marginTop: "2px" }}
+                          title={`Replaced "${b.latest_revision.old_services}" (${money(b.latest_revision.old_total)}) → "${b.latest_revision.new_services}" (${money(b.latest_revision.new_total)})${b.latest_revision.reason ? ` · ${b.latest_revision.reason}` : ""}`}
+                        >
+                          Edited: {b.latest_revision.old_services} → {b.latest_revision.new_services}
+                        </div>
+                      )}
                     </td>
                     <td>{b.patient_name || "-"}<div style={{ fontSize: "11px", color: "#64748b" }}>{b.patient_id}</div></td>
                     <td>{money(b.total_amount)}</td>
@@ -501,6 +634,9 @@ export default function LabBillingPage({ setNotice, onNavigate, canWrite, mode =
                     <td>{[...new Set(b.payments.map((p) => modeLabel(p.mode)))].join(" + ") || "-"}</td>
                     <td>{statusLabel(b)}</td>
                     <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                      {canEdit && !b.is_cancelled && (
+                        <button type="button" className="billing-btn-table-outline" style={{ marginRight: "6px" }} onClick={() => openEdit(b)}>Edit</button>
+                      )}
                       {canWrite && !b.is_cancelled && b.due_amount > 0 && (
                         <button type="button" className="billing-btn-table-outline" style={{ marginRight: "6px" }} onClick={() => openCollect(b)}>Collect due</button>
                       )}
@@ -532,6 +668,153 @@ export default function LabBillingPage({ setNotice, onNavigate, canWrite, mode =
               <button type="button" className="billing-btn-outline" onClick={() => setCollectBill(null)}>Cancel</button>
               <button type="button" className="billing-btn-teal" disabled={collecting} onClick={() => void submitCollect()}>
                 {collecting ? "Saving…" : "Record payment"}
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      <Modal
+        open={!!editBill}
+        onClose={() => setEditBill(null)}
+        title={editBill ? `Edit bill · ${editBill.invoice_no}` : ""}
+        className="ui-modal-wide"
+      >
+        {editBill && (
+          <div>
+            <div style={{ margin: "0 0 12px", padding: "10px 12px", background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: "8px", fontSize: "12.5px", color: "#334155" }}>
+              <div>
+                <strong>{editBill.patient_name || "-"}</strong> ({editBill.patient_id})
+                {" · "}Previous total <strong>{money(editBill.total_amount)}</strong>
+                {" · "}Paid <strong>{money(editBill.paid_amount)}</strong>
+                {editBill.due_amount > 0 && <> · Due <strong>{money(editBill.due_amount)}</strong></>}
+              </div>
+              <div style={{ color: "#64748b", marginTop: "2px" }}>
+                Previous {isServices ? "services" : "tests"}: {editBill.items.map((it) => `${it.test_name} (${money(it.amount)})`).join(", ") || "-"}
+              </div>
+            </div>
+
+            <table className="billing-table" style={{ width: "100%" }}>
+              <thead>
+                <tr><th style={{ width: "36px" }}>#</th><th>{isServices ? "Service name" : "Test name"}</th><th style={{ width: "150px" }}>Amount (₹)</th><th style={{ width: "44px" }} /></tr>
+              </thead>
+              <tbody>
+                {editTests.map((t, i) => (
+                  <tr key={t.key}>
+                    <td>{i + 1}</td>
+                    <td>
+                      <input
+                        className="billing-form-input"
+                        list={catalogueListId}
+                        placeholder={isServices ? "Service name" : "Test name"}
+                        value={t.test_name}
+                        maxLength={200}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          const match = catalogueTests.find((ct) => ct.name.toLowerCase() === val.trim().toLowerCase());
+                          updateEditTest(t.key, match ? { test_name: match.name, amount: String(match.rate ?? "") } : { test_name: val });
+                        }}
+                      />
+                    </td>
+                    <td>
+                      <input
+                        className="billing-form-input"
+                        inputMode="decimal"
+                        placeholder="0.00"
+                        value={t.amount}
+                        onChange={(e) => updateEditTest(t.key, { amount: e.target.value.replace(/[^0-9.]/g, "") })}
+                      />
+                    </td>
+                    <td>
+                      <button
+                        type="button"
+                        className="billing-btn-table-outline"
+                        disabled={editTests.length === 1}
+                        onClick={() => setEditTests((prev) => prev.filter((x) => x.key !== t.key))}
+                        aria-label={isServices ? "Remove service" : "Remove test"}
+                      >
+                        ✕
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: "12px", flexWrap: "wrap", marginTop: "10px" }}>
+              <button type="button" className="billing-btn-table-outline" onClick={() => setEditTests((prev) => [...prev, newTest()])}>
+                {isServices ? "+ Add service" : "+ Add test"}
+              </button>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 110px", gap: "10px", minWidth: "300px" }}>
+                <div className="billing-form-group" style={{ margin: 0 }}>
+                  <label className="billing-form-label">Referred by (optional)</label>
+                  <input className="billing-form-input" list="lab-billing-doctors" value={editDoctor} onChange={(e) => setEditDoctor(e.target.value)} placeholder="Doctor name" />
+                </div>
+                <div className="billing-form-group" style={{ margin: 0 }}>
+                  <label className="billing-form-label">Discount (%)</label>
+                  <input className="billing-form-input" inputMode="decimal" value={editDiscountPct} placeholder="0" disabled={editSubtotal <= 0} onChange={(e) => setEditDiscountPct(cleanPercent(e.target.value))} />
+                </div>
+              </div>
+            </div>
+
+            <div style={{ marginTop: "12px", padding: "10px 12px", background: "#f0fdfa", border: "1px solid #99f6e4", borderRadius: "8px", fontSize: "13px", display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "8px" }}>
+              <span>
+                Updated Net: <strong>{money(editNet)}</strong>
+                {editDiscount > 0 && <span style={{ color: "#475569" }}> (Subtotal {money(editSubtotal)} - Discount {money(editDiscount)})</span>}
+              </span>
+              <span style={{ color: round2(editNet - editBill.total_amount) === 0 ? "#475569" : editNet > editBill.total_amount ? "#047857" : "#b45309", fontWeight: 700 }}>
+                Change: {editNet - editBill.total_amount >= 0 ? "+" : ""}{money(editNet - editBill.total_amount)}
+              </span>
+            </div>
+
+            <div style={{ marginTop: "14px" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", marginBottom: "6px", flexWrap: "wrap" }}>
+                <div style={{ fontSize: "12.5px", fontWeight: 700, color: "#0f172a" }}>
+                  Payment adjustment (replaces previous payment in revenue)
+                </div>
+                {round2(editNet - editPaying) !== 0 && (
+                  <button
+                    type="button"
+                    className="billing-btn-table-outline"
+                    onClick={() => {
+                      const modeToUse = editPayRows[0]?.mode || "cash";
+                      const refToUse = editPayRows[0]?.reference || "";
+                      setEditPayAutoSync(true);
+                      setEditPayRows([{ key: rowKey++, mode: modeToUse, amount: editNet > 0 ? String(editNet) : "", reference: refToUse }]);
+                    }}
+                  >
+                    Set paid = {money(editNet)}
+                  </button>
+                )}
+              </div>
+              <PaymentRows
+                rows={editPayRows}
+                setRows={(updater) => {
+                  setEditPayAutoSync(false);
+                  setEditPayRows(updater);
+                }}
+                due={editNet}
+              />
+            </div>
+
+            <div className="billing-form-group" style={{ marginTop: "12px", marginBottom: 0 }}>
+              <label className="billing-form-label">Reason for edit (shown in revenue dashboard)</label>
+              <input
+                className="billing-form-input"
+                placeholder="e.g. Wrong service billed by mistake"
+                value={editReason}
+                maxLength={500}
+                onChange={(e) => setEditReason(e.target.value)}
+              />
+            </div>
+
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px", marginTop: "16px" }}>
+              <button type="button" className="billing-btn-outline" onClick={() => setEditBill(null)} disabled={editing}>Cancel</button>
+              <button type="button" className="billing-btn-outline" disabled={editing} onClick={() => void submitEdit(false)}>
+                {editing ? "Saving…" : "Save changes"}
+              </button>
+              <button type="button" className="billing-btn-teal" disabled={editing} onClick={() => void submitEdit(true)}>
+                {editing ? "Saving…" : "Save & Print"}
               </button>
             </div>
           </div>

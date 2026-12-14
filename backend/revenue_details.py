@@ -196,8 +196,72 @@ def _entry(row):
     }
 
 
+def bill_revisions(db, target_date, period='today', date_to=None, category=None):
+    """Edited bills in the selected period so the Revenue Dashboard shows which service replaced which and for which patient."""
+    target = _parse_date(target_date)
+    end = _range_end(period, date_to)
+    rev_cond, rev_params = _range_clause('r.created_at', period, target, end)
+    cat_sql = ""
+    params = list(rev_params)
+    if category and category in ('lab', 'other', 'op', 'ip', 'pharmacy'):
+        cat_sql = """ AND (CASE
+            WHEN UPPER(COALESCE(r.module, '')) = 'OP' THEN 'op'
+            WHEN UPPER(COALESCE(r.module, '')) = 'IP' THEN 'ip'
+            WHEN UPPER(COALESCE(r.module, '')) = 'PHARMACY' THEN 'pharmacy'
+            WHEN UPPER(COALESCE(r.module, '')) IN ('LAB', 'RADIOLOGY', 'DIAGNOSTICS') THEN 'lab'
+            ELSE 'other' END) = ?"""
+        params.append(category)
+    try:
+        with get_connection(db) as conn:
+            cursor = conn.cursor()
+            cursor.execute(f"""
+                SELECT r.id, r.invoice_id, r.invoice_no, r.patient_id,
+                       COALESCE(NULLIF(TRIM(COALESCE(p.name, '') || ' ' || COALESCE(p.last_name, '')), ''), r.patient_name, r.patient_id, 'Walk-in') AS patient_name,
+                       CASE
+                           WHEN UPPER(COALESCE(r.module, '')) = 'OP' THEN 'op'
+                           WHEN UPPER(COALESCE(r.module, '')) = 'IP' THEN 'ip'
+                           WHEN UPPER(COALESCE(r.module, '')) = 'PHARMACY' THEN 'pharmacy'
+                           WHEN UPPER(COALESCE(r.module, '')) IN ('LAB', 'RADIOLOGY', 'DIAGNOSTICS') THEN 'lab'
+                           ELSE 'other'
+                       END AS category,
+                       r.old_services, r.new_services,
+                       r.old_total, r.new_total, r.old_paid, r.new_paid, r.amount_diff,
+                       r.reason, r.edited_by, r.created_at
+                FROM bill_revisions r
+                LEFT JOIN patients p ON p.patient_id = r.patient_id
+                WHERE {rev_cond}{cat_sql}
+                ORDER BY r.created_at DESC, r.id DESC
+                LIMIT 200
+            """, tuple(params))
+            out = []
+            for row in cursor.fetchall():
+                d = dict(row)
+                at = d.get('created_at')
+                out.append({
+                    'id': d['id'],
+                    'invoice_id': d['invoice_id'],
+                    'invoice_no': d['invoice_no'],
+                    'patient_id': d.get('patient_id'),
+                    'patient_name': d.get('patient_name') or d.get('patient_id') or 'Walk-in',
+                    'category': d['category'],
+                    'old_services': d.get('old_services') or '',
+                    'new_services': d.get('new_services') or '',
+                    'old_total': round(float(d.get('old_total') or 0), 2),
+                    'new_total': round(float(d.get('new_total') or 0), 2),
+                    'old_paid': round(float(d.get('old_paid') or 0), 2),
+                    'new_paid': round(float(d.get('new_paid') or 0), 2),
+                    'amount_diff': round(float(d.get('amount_diff') or 0), 2),
+                    'reason': d.get('reason'),
+                    'edited_by': d.get('edited_by'),
+                    'at': at.isoformat(sep=' ', timespec='minutes') if hasattr(at, 'isoformat') else str(at) if at else None,
+                })
+            return out
+    except Exception:
+        return []
+
+
 def revenue_breakdown(db, target_date=None, period='today', date_to=None):
-    """Module rows that add up to the period's revenue total, plus Pending / Due."""
+    """Module rows that add up to the period's revenue total, plus Pending / Due and edited-bill revisions."""
     entries = collection_entries(db, target_date, period, date_to)
     sums = {c: 0.0 for c in CATEGORY_ORDER}
     counts = {c: 0 for c in CATEGORY_ORDER}
@@ -206,6 +270,7 @@ def revenue_breakdown(db, target_date=None, period='today', date_to=None):
         counts[e['category']] += 1
 
     dues = due_entries(db, target_date, date_to if period == 'range' else None)
+    revisions = bill_revisions(db, target_date, period, date_to)
     rows = [
         {
             'key': c,
@@ -233,17 +298,38 @@ def revenue_breakdown(db, target_date=None, period='today', date_to=None):
         'collected': total,
         'outstanding': due_total,
         'rows': rows,
+        'revisions': revisions,
     }
 
 
 def revenue_details(db, target_date=None, period='today', category='op', date_to=None):
-    """Patient-level entries behind one row of the breakdown."""
+    """Patient-level entries behind one row of the breakdown, including any service replacements."""
     if category not in CATEGORY_LABELS:
         raise ValueError('Unknown revenue category.')
     if category == 'due':
         entries = due_entries(db, target_date, date_to if period == 'range' else None)
+        revisions = []
     else:
         entries = [e for e in collection_entries(db, target_date, period, date_to) if e['category'] == category]
+        revisions = bill_revisions(db, target_date, period, date_to, category=category)
+        rev_by_inv = {}
+        for r in revisions:
+            rev_by_inv.setdefault(r['invoice_no'], r)
+        for e in entries:
+            rev = rev_by_inv.get(e.get('reference'))
+            if rev:
+                e['revision'] = {
+                    'old_services': rev['old_services'],
+                    'new_services': rev['new_services'],
+                    'old_total': rev['old_total'],
+                    'new_total': rev['new_total'],
+                    'old_paid': rev['old_paid'],
+                    'new_paid': rev['new_paid'],
+                    'amount_diff': rev['amount_diff'],
+                    'reason': rev['reason'],
+                    'edited_by': rev['edited_by'],
+                    'at': rev['at'],
+                }
 
     return {
         'date': _parse_date(target_date),
@@ -252,6 +338,7 @@ def revenue_details(db, target_date=None, period='today', category='op', date_to
         'label': CATEGORY_LABELS[category],
         'total': round(sum(e['amount'] for e in entries), 2),
         'entries': entries,
+        'revisions': revisions,
     }
 
 

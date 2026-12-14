@@ -6,10 +6,12 @@ import type { Notice } from "../../types";
 import { printViaIframe } from "../../lib/printViaIframe";
 import { buildPrintDocumentHtml } from "../../lib/printTemplates";
 import { splitStoredPhone, toWhatsAppNumber } from "../../lib/phone";
+import PharmacyBillEditModal from "../../components/PharmacyBillEditModal";
 
 type Props = {
   setNotice: Dispatch<SetStateAction<Notice | null>>;
   onNavigate: (pageId: string) => void;
+  canEdit?: boolean;
 };
 
 type Inpatient = {
@@ -95,7 +97,8 @@ type IpCartItem = {
   stock_source: "CASH" | "INSURANCE";
 };
 
-export default function PharmacyIpDispense({ setNotice, onNavigate }: Props) {
+export default function PharmacyIpDispense({ setNotice, onNavigate, canEdit = false }: Props) {
+  const [editInvoiceId, setEditInvoiceId] = useState<number | null>(null);
   // Tabs: "direct" | "indents" | "returns"
   const [activeTab, setActiveTab] = useState<"direct" | "indents" | "returns">("direct");
 
@@ -2034,7 +2037,18 @@ export default function PharmacyIpDispense({ setNotice, onNavigate }: Props) {
                       </td>
                       <td style={{ padding: "0.6rem 0.5rem", textAlign: "right" }}>₹{sale.unit_price}</td>
                       <td style={{ padding: "0.6rem 0.5rem", textAlign: "right", fontWeight: 700 }}>₹{sale.amount}</td>
-                      <td style={{ padding: "0.6rem 0.5rem", textAlign: "right" }}>
+                      <td style={{ padding: "0.6rem 0.5rem", textAlign: "right", whiteSpace: "nowrap" }}>
+                        {canEdit && sale.invoice_id && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            style={{ marginRight: "6px" }}
+                            onClick={() => setEditInvoiceId(Number(sale.invoice_id))}
+                          >
+                            Edit Bill
+                          </Button>
+                        )}
                         {remaining > 0 ? (
                           <Button
                             type="button"
@@ -2643,6 +2657,14 @@ export default function PharmacyIpDispense({ setNotice, onNavigate }: Props) {
           </div>
         </Modal>
       )}
+      <PharmacyBillEditModal
+        invoiceId={editInvoiceId}
+        onClose={() => setEditInvoiceId(null)}
+        onSaved={() => {
+          if (returnPatientQuery.trim()) void handleSearchIpdSales();
+        }}
+        setNotice={setNotice}
+      />
     </div>
   );
 }

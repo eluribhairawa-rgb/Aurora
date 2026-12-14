@@ -693,7 +693,7 @@ function App() {
       const navItem = NAV_ITEMS.find((item) => item.id === candidate);
       if (!navItem) continue;
       const assigned = new Set(currentUser?.module_access || []);
-      const moduleAllowed = currentUser?.user_type === "super_admin" || currentUser?.user_type === "admin" || !navItem.module || assigned.has(navItem.module) || (navItem.module === "dashboard" && isDoctorUser(currentUser)) || (navItem.module === "finance" && assigned.has("accounts")) || (navItem.module === "laboratory" && assigned.has("lab" as any)) || (navItem.module === "lab-diagnostics" && (assigned.has("laboratory") || assigned.has("lab" as any)));
+      const moduleAllowed = currentUser?.user_type === "super_admin" || currentUser?.user_type === "admin" || !navItem.module || assigned.has(candidate) || assigned.has(navItem.module) || (navItem.module === "dashboard" && isDoctorUser(currentUser)) || (navItem.module === "finance" && assigned.has("accounts")) || (navItem.module === "laboratory" && assigned.has("lab" as any)) || (navItem.module === "lab-diagnostics" && (assigned.has("laboratory") || assigned.has("lab" as any)));
       if (moduleAllowed && (!navItem.permission || currentPermissions.includes(navItem.permission))) {
         return candidate;
       }
@@ -961,8 +961,9 @@ function App() {
   useEffect(() => {
     if (!user) return;
     const activeNav = NAV_ITEMS.find((item) => item.id === page);
+    const assigned = new Set(user?.module_access || []);
     const requiredModule = activeNav?.module || PAGE_MODULE_MAP[page];
-    if (requiredModule && !hasModuleAccess(requiredModule)) {
+    if (requiredModule && !assigned.has(page) && !hasModuleAccess(requiredModule)) {
       setPage("access-denied");
       setNotice({ type: "warning", message: "You do not have permission to access this module." });
       return;
@@ -1690,6 +1691,7 @@ function App() {
             setNotice={setNotice}
             onDocumentSaved={refreshPatientData}
             onNavigate={navigateToPage}
+            canEditBills={(user?.user_type || "").toLowerCase() === "super_admin"}
           />
         )}
 
@@ -1854,7 +1856,7 @@ function App() {
         )}
 
         {page === "lab-billing" && hasPermission("lab.read") && (
-          <LabBillingPage key={pageKeys[page] || 0} setNotice={setNotice} onNavigate={navigateToPage} canWrite={hasPermission("lab.write")} />
+          <LabBillingPage key={pageKeys[page] || 0} setNotice={setNotice} onNavigate={navigateToPage} canWrite={hasPermission("lab.write")} canEdit={(user?.user_type || "").toLowerCase() === "super_admin"} />
         )}
         {page === "emergency-worklist" && hasPermission("patients.read") && (
           <EmergencyWorklistPage key={pageKeys[page] || 0} setNotice={setNotice} onNavigate={navigateToPage} />
@@ -1873,10 +1875,10 @@ function App() {
           <PharmacyOverview key={pageKeys[page] || 0} setNotice={setNotice} onNavigate={navigateToPage} />
         )}
         {(page === "pharmacy-op-dispense" || page === "pharmacy-dispense" || page === "pharmacy-billing-insurance") && hasPermission("pharmacy.read") && (
-          <PharmacyOpDispense key={pageKeys[page] || 0} setNotice={setNotice} onNavigate={navigateToPage} />
+          <PharmacyOpDispense key={pageKeys[page] || 0} setNotice={setNotice} onNavigate={navigateToPage} canEdit={(user?.user_type || "").toLowerCase() === "super_admin"} />
         )}
         {(page === "pharmacy-ip-dispense" || page === "pharmacy-ward-indents" || page === "pharmacy-medication-orders" || page === "pharmacy-emar") && hasPermission("pharmacy.read") && (
-          <PharmacyIpDispense key={pageKeys[page] || 0} setNotice={setNotice} onNavigate={navigateToPage} />
+          <PharmacyIpDispense key={pageKeys[page] || 0} setNotice={setNotice} onNavigate={navigateToPage} canEdit={(user?.user_type || "").toLowerCase() === "super_admin"} />
         )}
         {(page === "pharmacy-inventory" || page.startsWith("pharmacy-inventory-")) && hasPermission("pharmacy.read") && (
           <PharmacyInventoryStock key={pageKeys[page] || 0} setNotice={setNotice} onNavigate={navigateToPage} />

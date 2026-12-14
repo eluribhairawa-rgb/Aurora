@@ -9,6 +9,7 @@ from deps import current_hospital_id, require_permissions
 from access_scope import patient_scope, filter_rows
 from common import rows_to_dicts, validate_required_fields, log_audit_event, client_ip
 import legacy_queries as lq
+from legacy_sql import get_connection
 import grn_import
 import pharmacy_profit
 
@@ -327,7 +328,29 @@ def pharmacy_invoices_list(
     limit: int = 100,
     db: Session = Depends(get_db),
     user: dict = Depends(require_permissions("pharmacy.read")), scope: set | None = Depends(patient_scope)):
-    return {"invoices": filter_rows(rows_to_dicts(lq.list_invoices(db, patient_id=patient_id, module="PHARMACY", payment_status=payment_status, search=search, limit=limit)), scope)}
+    invoices = filter_rows(
+        rows_to_dicts(lq.list_invoices(db, patient_id=patient_id, module="PHARMACY", payment_status=payment_status, search=search, limit=limit)),
+        scope,
+    )
+    if invoices:
+        inv_ids = [inv["id"] for inv in invoices if inv.get("id") is not None]
+        med_map: dict[int, list[str]] = {}
+        if inv_ids:
+            with get_connection(db) as conn:
+                cur = conn.cursor()
+                cur.execute(
+                    "SELECT invoice_id, medicine_name, quantity FROM pharmacy_sales WHERE invoice_id = ANY(?) ORDER BY id ASC",
+                    (inv_ids,),
+                )
+                for row in cur.fetchall():
+                    iid = row["invoice_id"]
+                    name = (row["medicine_name"] or "").strip()
+                    if name:
+                        med_map.setdefault(iid, []).append(name)
+        for inv in invoices:
+            names = list(dict.fromkeys(med_map.get(inv["id"], [])))
+            inv["medicine_names"] = ", ".join(names) if names else ""
+    return {"invoices": invoices}
 
 
 @router.get("/invoices/{invoice_id}")
@@ -338,7 +361,258 @@ def pharmacy_invoice_detail(invoice_id: int, db: Session = Depends(get_db), user
     payments = rows_to_dicts(lq.get_invoice_payments(db, invoice_id))
     inv_dict = dict(invoice.items())
     inv_dict["payments"] = payments
+    with get_connection(db) as conn:
+        cur = conn.cursor()
+        cur.execute(
+            "SELECT id, medicine_name, quantity, unit_price, amount, payment_mode, billing_type, sold_at FROM pharmacy_sales WHERE invoice_id = ? ORDER BY id ASC",
+            (int(invoice_id),),
+        )
+        inv_dict["items"] = [
+            {
+                "id": r["id"],
+                "medicine_name": r["medicine_name"],
+                "quantity": float(r["quantity"] or 0),
+                "unit_price": float(r["unit_price"] or 0),
+                "amount": float(r["amount"] or 0),
+                "payment_mode": r["payment_mode"],
+                "billing_type": r["billing_type"],
+                "sold_at": str(r["sold_at"]) if r["sold_at"] else None,
+            }
+            for r in cur.fetchall()
+        ]
     return inv_dict
+
+
+@router.put("/invoices/{invoice_id}")
+def pharmacy_invoice_update(
+    invoice_id: int,
+    request: Request,
+    payload: dict = Body(...),
+    db: Session = Depends(get_db),
+    user: dict = Depends(require_permissions("pharmacy.read")),
+    hospital_id: int = Depends(current_hospital_id),
+):
+    if (user.get("user_type") or "").strip().lower() != "super_admin":
+        raise HTTPException(status_code=403, detail="Only Super Admin can edit pharmacy bills.")
+
+    existing = lq.get_invoice_by_id(db, invoice_id)
+    if not existing or (existing.get("module") or "").upper() != "PHARMACY":
+        raise HTTPException(status_code=404, detail="Pharmacy invoice not found.")
+    if existing.get("is_cancelled"):
+        raise HTTPException(status_code=400, detail="Cancelled bills cannot be edited.")
+
+    raw_items = payload.get("items") or []
+    cleaned_items = []
+    for i, raw in enumerate(raw_items):
+        name = " ".join(str((raw or {}).get("medicine_name") or "").split())
+        if not name:
+            continue
+        try:
+            qty = float((raw or {}).get("quantity") or 0)
+            unit_price = round(float((raw or {}).get("unit_price") or 0), 2)
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail=f"Medicine {i + 1}: quantity and price must be numbers.")
+        if qty <= 0:
+            raise HTTPException(status_code=400, detail=f"Quantity for {name} must be greater than zero.")
+        if unit_price < 0:
+            raise HTTPException(status_code=400, detail=f"Price for {name} cannot be negative.")
+        amount = round(qty * unit_price, 2)
+        cleaned_items.append({"medicine_name": name[:200], "quantity": qty, "unit_price": unit_price, "amount": amount})
+
+    if not cleaned_items:
+        raise HTTPException(status_code=400, detail="Add at least one medicine.")
+
+    subtotal = round(sum(it["amount"] for it in cleaned_items), 2)
+    try:
+        discount = round(max(0.0, float(payload.get("discount") or 0)), 2)
+        tax = round(max(0.0, float(payload.get("tax") or 0)), 2)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="Discount and tax must be valid numbers.")
+    if discount > subtotal:
+        discount = subtotal
+    net = round(subtotal - discount + tax, 2)
+
+    valid_modes = ("cash", "upi", "card", "bank", "insurance")
+    payments = []
+    for raw in payload.get("payments") or []:
+        amt_raw = (raw or {}).get("amount")
+        if amt_raw in (None, ""):
+            continue
+        try:
+            amt = round(float(amt_raw or 0), 2)
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="Payment amount must be a number.")
+        if amt == 0:
+            continue
+        if amt < 0:
+            raise HTTPException(status_code=400, detail="Payment amount cannot be negative.")
+        mode = str((raw or {}).get("mode") or (raw or {}).get("payment_mode") or "cash").strip().lower()
+        if mode not in valid_modes:
+            raise HTTPException(status_code=400, detail="Choose a valid payment mode (Cash, UPI, Card, Bank, or Insurance).")
+        ref = str((raw or {}).get("reference") or (raw or {}).get("gateway_ref") or "").strip()[:120] or None
+        payments.append({"mode": mode, "amount": amt, "reference": ref})
+
+    paid = round(sum(p["amount"] for p in payments), 2)
+    if paid > net + 0.005:
+        raise HTTPException(status_code=400, detail=f"Payments (₹{paid:,.2f}) exceed the updated bill total (₹{net:,.2f}).")
+
+    due = round(max(0.0, net - paid), 2)
+    if net <= 0 or due <= 0.005:
+        status = "paid"
+        due = 0.0
+    elif paid > 0:
+        status = "partial"
+    else:
+        status = "due"
+
+    primary_mode = payments[0]["mode"] if len(payments) == 1 else ("mixed" if len(payments) > 1 else None)
+    reason = " ".join(str(payload.get("reason") or "").split())[:500] or None
+    username = user.get("username") or "super_admin"
+    invoice_no = existing["invoice_no"]
+    old_total = round(float(existing.get("total_amount") or 0), 2)
+    old_paid = round(float(existing.get("paid_amount") or 0), 2)
+    amount_diff = round(net - old_total, 2)
+
+    with get_connection(db) as conn:
+        cur = conn.cursor()
+
+        # Fetch existing sales to preserve metadata (patient_id, sold_at, admission_id, indent_id, etc.)
+        cur.execute(
+            "SELECT id, medicine_name, quantity, unit_price, amount, patient_id, sold_at, prescription_ref, prescription_item_id, dispense_id, payment_mode, stock_source, admission_id, indent_id, billing_type FROM pharmacy_sales WHERE invoice_id = ? ORDER BY id ASC",
+            (int(invoice_id),),
+        )
+        old_sales = [dict(r) for r in cur.fetchall()]
+        old_services = ", ".join(s["medicine_name"] for s in old_sales) or existing.get("invoice_no")
+        new_services = ", ".join(it["medicine_name"] for it in cleaned_items)
+        base_sale = old_sales[0] if old_sales else {}
+        sale_ts = base_sale.get("sold_at") or existing.get("created_at")
+
+        # Check refund_requests FK constraint before replacing invoice_payments
+        cur.execute(
+            "SELECT id, created_at, receipt_no FROM invoice_payments WHERE invoice_id = ? ORDER BY created_at, id",
+            (int(invoice_id),),
+        )
+        old_pay_rows = [dict(r) for r in cur.fetchall()]
+        old_pay_ids = [r["id"] for r in old_pay_rows]
+        if old_pay_ids:
+            cur.execute(
+                "SELECT 1 FROM refund_requests WHERE original_payment_id = ANY(?) LIMIT 1",
+                (old_pay_ids,),
+            )
+            if cur.fetchone():
+                raise HTTPException(status_code=400, detail="Cannot edit payments on a bill that has a linked refund request.")
+        payment_ts = old_pay_rows[0]["created_at"] if old_pay_rows else existing.get("created_at")
+
+        # 1. Replace pharmacy_sales rows
+        cur.execute("DELETE FROM pharmacy_sales WHERE invoice_id = ?", (int(invoice_id),))
+        for it in cleaned_items:
+            cur.execute(
+                """
+                INSERT INTO pharmacy_sales (
+                    medicine_name, quantity, unit_price, amount, invoice_id, sold_at,
+                    patient_id, prescription_ref, payment_mode, stock_source,
+                    admission_id, indent_id, billing_type
+                ) VALUES (?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP), ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    it["medicine_name"], it["quantity"], it["unit_price"], it["amount"],
+                    int(invoice_id), sale_ts,
+                    existing.get("patient_id") or base_sale.get("patient_id"),
+                    base_sale.get("prescription_ref"),
+                    primary_mode or base_sale.get("payment_mode"),
+                    base_sale.get("stock_source"),
+                    base_sale.get("admission_id") or existing.get("admission_id"),
+                    base_sale.get("indent_id"),
+                    base_sale.get("billing_type") or ("cash" if primary_mode != "insurance" else "insurance"),
+                ),
+            )
+
+        # 2. Replace invoice_payments so revenue reflects ONLY the new paid amount
+        cur.execute("DELETE FROM invoice_payments WHERE invoice_id = ?", (int(invoice_id),))
+        for idx, p in enumerate(payments):
+            receipt_no = old_pay_rows[idx]["receipt_no"] if idx < len(old_pay_rows) else None
+            cur.execute(
+                """
+                INSERT INTO invoice_payments
+                    (invoice_id, amount, payment_mode, gateway_ref, receipt_no, hospital_id, created_by, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP))
+                """,
+                (
+                    int(invoice_id), p["amount"], p["mode"], p["reference"],
+                    receipt_no, hospital_id, username, payment_ts,
+                ),
+            )
+
+        # 3. Update invoice header
+        cur.execute(
+            """
+            UPDATE invoices
+            SET subtotal = ?,
+                discount = ?,
+                tax = ?,
+                total_amount = ?,
+                paid_amount = ?,
+                due_amount = ?,
+                payment_status = ?,
+                payment_mode = ?,
+                updated_by = ?,
+                updated_at = CURRENT_TIMESTAMP,
+                version = COALESCE(version, 1) + 1
+            WHERE id = ?
+            """,
+            (subtotal, discount, tax, net, paid, due, status, primary_mode, username, int(invoice_id)),
+        )
+
+        # 4. Record revision in bill_revisions so Revenue Dashboard displays what changed and for which patient
+        old_items_json = json.dumps([
+            {"medicine_name": s["medicine_name"], "quantity": float(s["quantity"] or 0), "unit_price": float(s["unit_price"] or 0), "amount": float(s["amount"] or 0)}
+            for s in old_sales
+        ])
+        cur.execute(
+            """
+            INSERT INTO bill_revisions (
+                invoice_id, invoice_no, hospital_id, patient_id, patient_name, module,
+                old_services, new_services, old_items_json, new_items_json,
+                old_total, new_total, old_paid, new_paid, amount_diff,
+                reason, edited_by
+            ) VALUES (?, ?, ?, ?, ?, 'PHARMACY', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                int(invoice_id), invoice_no, hospital_id,
+                existing.get("patient_id"), existing.get("patient_name"),
+                old_services, new_services,
+                old_items_json, json.dumps(cleaned_items),
+                old_total, net, old_paid, paid, amount_diff,
+                reason, username,
+            ),
+        )
+        conn.commit()
+
+    log_audit_event(db, user, client_ip(request), "update", "pharmacy_billing", invoice_no, {
+        "patient_id": existing.get("patient_id"),
+        "old_services": old_services,
+        "new_services": new_services,
+        "old_total": old_total,
+        "new_total": net,
+        "old_paid": old_paid,
+        "new_paid": paid,
+        "amount_diff": amount_diff,
+        "reason": reason,
+    })
+    return {
+        "invoice": pharmacy_invoice_detail(invoice_id, db=db, user=user),
+        "change": {
+            "invoice_id": int(invoice_id),
+            "invoice_no": invoice_no,
+            "old_services": old_services,
+            "new_services": new_services,
+            "old_total": old_total,
+            "new_total": net,
+            "old_paid": old_paid,
+            "new_paid": paid,
+            "amount_diff": amount_diff,
+        },
+    }
 
 
 @router.get("/invoices/{invoice_id}/payments")

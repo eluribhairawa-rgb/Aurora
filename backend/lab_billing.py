@@ -8,6 +8,7 @@ Patient Journey, the day-close and revenue reports without any special casing.
 The test lines are kept in lab_bill_items (migrations/migrations_lab_billing.sql).
 """
 from datetime import datetime
+import json
 
 import legacy_queries as lq
 from legacy_sql import get_connection
@@ -139,6 +140,174 @@ def collect_payment(db, invoice_id, payload):
     return bill["patient_id"]
 
 
+def update_lab_bill(db, invoice_id, payload, username, hospital_id):
+    """Edit services/tests, amounts, discount, referring doctor, and payments on an existing lab/service bill.
+
+    Removes the older payment rows and inserts the updated ones (preserving the original bill/payment
+    date so revenue is adjusted on the same day without double-counting). Records a row in
+    bill_revisions so the Revenue Dashboard can display which service replaced which and for which patient.
+    """
+    existing = get_lab_bill(db, invoice_id)
+    if not existing:
+        raise LookupError("Bill not found.")
+    if existing["is_cancelled"]:
+        raise ValueError("Cancelled bills cannot be edited.")
+
+    is_services = str(existing.get("invoice_no") or "").startswith("INV-SRV-")
+    items = _clean_items(payload.get("items"))
+    gross = round(sum(it["amount"] for it in items), 2)
+    discount_pct = float(payload.get("discount_percent") or 0)
+    discount, net = lq.apply_percent_discount(gross, discount_pct)
+    payments = clean_payments(payload.get("payments"), net)
+    paid = round(sum(p["amount"] for p in payments), 2)
+    due = round(max(0.0, net - paid), 2)
+    doctor = " ".join(str(payload.get("doctor_name") or "").split()) or None
+    reason = " ".join(str(payload.get("reason") or "").split())[:500] or None
+
+    if net <= 0:
+        status = "paid"
+    elif due <= _PAISE:
+        status = "paid"
+        due = 0.0
+    elif paid > 0:
+        status = "partial"
+    else:
+        status = "due"
+
+    primary_mode = payments[0]["mode"] if len(payments) == 1 else ("mixed" if len(payments) > 1 else None)
+    old_items = existing.get("items") or []
+    old_services = ", ".join(it["test_name"] for it in old_items)
+    new_services = ", ".join(it["test_name"] for it in items)
+    old_total = round(float(existing.get("total_amount") or 0), 2)
+    old_paid = round(float(existing.get("paid_amount") or 0), 2)
+    amount_diff = round(net - old_total, 2)
+    invoice_no = existing["invoice_no"]
+    module = "OTHER" if is_services else "LAB"
+
+    with get_connection(db) as conn:
+        cursor = conn.cursor()
+
+        # Preserve original timestamp for replacement payment rows so revenue adjusts on the same day.
+        cursor.execute(
+            "SELECT id, created_at, receipt_no FROM invoice_payments WHERE invoice_id = ? ORDER BY created_at, id",
+            (int(invoice_id),),
+        )
+        old_pay_rows = [dict(r) for r in cursor.fetchall()]
+        old_pay_ids = [r["id"] for r in old_pay_rows]
+        if old_pay_ids:
+            cursor.execute(
+                "SELECT 1 FROM refund_requests WHERE original_payment_id = ANY(?) LIMIT 1",
+                (old_pay_ids,),
+            )
+            if cursor.fetchone():
+                raise ValueError("Cannot edit payments on a bill that has a linked refund request.")
+        payment_ts = old_pay_rows[0]["created_at"] if old_pay_rows else existing.get("created_at")
+
+        # 1. Replace lab_bill_items
+        cursor.execute("DELETE FROM lab_bill_items WHERE invoice_id = ?", (int(invoice_id),))
+        for i, it in enumerate(items):
+            cursor.execute(
+                "INSERT INTO lab_bill_items (invoice_id, test_name, amount, sort_order) VALUES (?, ?, ?, ?)",
+                (int(invoice_id), it["test_name"], it["amount"], i),
+            )
+
+        # 2. Replace invoice_payments so revenue reflects ONLY the new paid amount
+        cursor.execute("DELETE FROM invoice_payments WHERE invoice_id = ?", (int(invoice_id),))
+        for idx, p in enumerate(payments):
+            receipt_no = (old_pay_rows[idx]["receipt_no"] if idx < len(old_pay_rows) else None)
+            cursor.execute(
+                """
+                INSERT INTO invoice_payments
+                    (invoice_id, amount, payment_mode, gateway_ref, receipt_no, hospital_id, created_by, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP))
+                """,
+                (
+                    int(invoice_id), p["amount"], p["mode"], p["reference"],
+                    receipt_no, hospital_id, username, payment_ts,
+                ),
+            )
+
+        # 3. Update invoice header
+        cursor.execute(
+            """
+            UPDATE invoices
+            SET doctor_name = ?,
+                subtotal = ?,
+                discount = ?,
+                total_amount = ?,
+                paid_amount = ?,
+                due_amount = ?,
+                payment_status = ?,
+                payment_mode = ?,
+                updated_by = ?,
+                updated_at = CURRENT_TIMESTAMP,
+                version = COALESCE(version, 1) + 1
+            WHERE id = ?
+            """,
+            (doctor, gross, discount, net, paid, due, status, primary_mode, username, int(invoice_id)),
+        )
+
+        # 4. Keep legacy diagnostics summary row in sync for LAB bills
+        if not is_services:
+            cursor.execute(
+                """
+                UPDATE diagnostics
+                SET test_name = ?,
+                    doctor_name = COALESCE(?, doctor_name),
+                    quantity = ?,
+                    amount = ?,
+                    discount_percentage = ?,
+                    discount_amount = ?,
+                    paid_amount = ?,
+                    due_amount = ?,
+                    payment_mode = COALESCE(?, payment_mode),
+                    status = ?
+                WHERE invoice_no = ?
+                """,
+                (
+                    new_services[:1000], doctor, len(items), net,
+                    discount_pct, discount, paid, due, primary_mode,
+                    status,
+                    invoice_no,
+                ),
+            )
+
+        # 5. Record revision history for Revenue Dashboard display
+        cursor.execute(
+            """
+            INSERT INTO bill_revisions (
+                invoice_id, invoice_no, hospital_id, patient_id, patient_name, module,
+                old_services, new_services, old_items_json, new_items_json,
+                old_total, new_total, old_paid, new_paid, amount_diff,
+                reason, edited_by
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                int(invoice_id), invoice_no, hospital_id,
+                existing.get("patient_id"), existing.get("patient_name"), module,
+                old_services, new_services,
+                json.dumps(old_items), json.dumps(items),
+                old_total, net, old_paid, paid, amount_diff,
+                reason, username,
+            ),
+        )
+        conn.commit()
+    return {
+        "invoice_id": int(invoice_id),
+        "invoice_no": invoice_no,
+        "patient_id": existing.get("patient_id"),
+        "patient_name": existing.get("patient_name"),
+        "old_services": old_services,
+        "new_services": new_services,
+        "old_total": old_total,
+        "new_total": net,
+        "old_paid": old_paid,
+        "new_paid": paid,
+        "amount_diff": amount_diff,
+        "reason": reason,
+    }
+
+
 def _bill_rows(cursor, where, params, limit=200, bill_type="LAB"):
     bt = str(bill_type or "LAB").strip().upper()
     if bt == "SERVICES":
@@ -185,8 +354,36 @@ def _bill_rows(cursor, where, params, limit=200, bill_type="LAB"):
             "reference": r["gateway_ref"], "receipt_no": r["receipt_no"] or f"PMT-{r['id']}",
             "created_at": str(r["created_at"]) if r["created_at"] else None,
         })
+    revs = {}
+    try:
+        cursor.execute(
+            """
+            SELECT invoice_id, old_services, new_services, old_total, new_total,
+                   old_paid, new_paid, amount_diff, reason, edited_by, created_at
+            FROM bill_revisions
+            WHERE invoice_id = ANY(?)
+            ORDER BY created_at DESC, id DESC
+            """,
+            (ids,),
+        )
+        for r in cursor.fetchall():
+            revs.setdefault(r["invoice_id"], []).append({
+                "old_services": r["old_services"],
+                "new_services": r["new_services"],
+                "old_total": float(r["old_total"] or 0),
+                "new_total": float(r["new_total"] or 0),
+                "old_paid": float(r["old_paid"] or 0),
+                "new_paid": float(r["new_paid"] or 0),
+                "amount_diff": float(r["amount_diff"] or 0),
+                "reason": r["reason"],
+                "edited_by": r["edited_by"],
+                "created_at": str(r["created_at"]) if r["created_at"] else None,
+            })
+    except Exception:
+        revs = {}
     out = []
     for b in bills:
+        rev_list = revs.get(b["id"], [])
         out.append({
             **b,
             "subtotal": float(b["subtotal"] or 0), "discount": float(b["discount"] or 0),
@@ -196,6 +393,8 @@ def _bill_rows(cursor, where, params, limit=200, bill_type="LAB"):
             # Bills made before lab_bill_items existed have no test lines; show the total as one line.
             "items": items.get(b["id"]) or [{"test_name": "Lab / diagnostic services", "amount": float(b["subtotal"] or b["total_amount"] or 0)}],
             "payments": pays.get(b["id"], []),
+            "revision_count": len(rev_list),
+            "latest_revision": rev_list[0] if rev_list else None,
         })
     return out
 

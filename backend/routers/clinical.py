@@ -714,6 +714,53 @@ def prescriptions_suggestions(diagnosis: str | None = None, doctor_name: str | N
     return prescription_suggestions.suggest_for_diagnosis(db, diagnosis, doctor_name)
 
 
+@router.get("/prescriptions/inventory-medicines")
+def prescriptions_inventory_medicines(q: str | None = None, db: Session = Depends(get_db),
+                                      user: dict = Depends(require_permissions("patients.read"))):
+    """Unique medicine names from pharmacy_inventory and medicines master for doctor prescription autocomplete."""
+    term = (q or "").strip().lower()
+    seen: dict[str, dict] = {}
+    with legacy_sql.get_connection(db) as conn:
+        cur = conn.cursor()
+        try:
+            cur.execute(
+                """
+                SELECT TRIM(medicine_name) AS name,
+                       COALESCE(SUM(GREATEST(qty_available, 0)), 0) AS qty
+                FROM pharmacy_inventory
+                WHERE medicine_name IS NOT NULL AND TRIM(medicine_name) <> ''
+                GROUP BY TRIM(medicine_name)
+                ORDER BY TRIM(medicine_name) ASC
+                """
+            )
+            for row in cur.fetchall():
+                name = (row["name"] or "").strip()
+                key = name.lower()
+                if not name or (term and term not in key):
+                    continue
+                seen[key] = {"name": name, "qty_available": float(row["qty"] or 0), "in_inventory": True}
+        except Exception:
+            pass
+        try:
+            cur.execute(
+                """
+                SELECT TRIM(name) AS name
+                FROM medicines
+                WHERE name IS NOT NULL AND TRIM(name) <> ''
+                ORDER BY TRIM(name) ASC
+                """
+            )
+            for row in cur.fetchall():
+                name = (row["name"] or "").strip()
+                key = name.lower()
+                if not name or key in seen or (term and term not in key):
+                    continue
+                seen[key] = {"name": name, "qty_available": 0, "in_inventory": True}
+        except Exception:
+            pass
+    return {"medicines": sorted(seen.values(), key=lambda m: m["name"].lower())}
+
+
 @router.get("/prescriptions")
 def prescriptions_list(patient_id: str | None = None, db: Session = Depends(get_db),
                         user: dict = Depends(require_permissions("patients.read"))):

@@ -207,6 +207,40 @@ def lab_bill_create(request: Request, payload: dict = Body(...), db: Session = D
     return {"bill": bill}
 
 
+@router.put("/bills/{invoice_id}")
+def lab_bill_update(invoice_id: int, request: Request, payload: dict = Body(...), db: Session = Depends(get_audited_db),
+                    user: dict = Depends(get_current_user), hospital_id: int = Depends(current_hospital_id)):
+    if (user.get("user_type") or "").strip().lower() != "super_admin":
+        raise HTTPException(status_code=403, detail="Only Super Admin can edit bills.")
+    existing = lb.get_lab_bill(db, invoice_id)
+    if not existing:
+        raise HTTPException(status_code=404, detail="Bill not found.")
+    is_srv = str(existing.get("invoice_no") or "").startswith("INV-SRV-")
+    if is_srv:
+        _require_any(user, "patients.write", "lab.write")
+    else:
+        _require_any(user, "lab.write")
+    try:
+        change = lb.update_lab_bill(db, invoice_id, payload, user.get("username"), hospital_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    bill = lb.get_lab_bill(db, invoice_id)
+    log_audit_event(db, user, client_ip(request), "update", "service_billing" if is_srv else "lab_billing", bill["invoice_no"], {
+        "patient_id": change["patient_id"],
+        "old_services": change["old_services"],
+        "new_services": change["new_services"],
+        "old_total": change["old_total"],
+        "new_total": change["new_total"],
+        "old_paid": change["old_paid"],
+        "new_paid": change["new_paid"],
+        "amount_diff": change["amount_diff"],
+        "reason": change["reason"],
+    })
+    return {"bill": bill, "change": change}
+
+
 @router.post("/bills/{invoice_id}/payments")
 def lab_bill_collect(invoice_id: int, request: Request, payload: dict = Body(...), db: Session = Depends(get_audited_db),
                      user: dict = Depends(get_current_user)):
