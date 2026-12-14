@@ -10,7 +10,7 @@ import html2canvas from "html2canvas";
 import { jsPDF } from "jspdf";
 import PrescriptionSheet, { PRESCRIPTION_SHEET_PRINT_CSS } from "../components/PrescriptionSheet";
 import type { PrescriptionSheetProps } from "../components/PrescriptionSheet";
-import { buildHospaiPrintFooterCss } from "../lib/printViaIframe";
+import { buildHospaiPrintFooterCss, promptPrintHeaderOption } from "../lib/printViaIframe";
 import { formatTimeIST } from "../lib/format";
 
 type Props = {
@@ -409,9 +409,16 @@ export default function PatientJourneyPage({ setNotice, onNavigate, selectedPati
     }
   };
 
-  const printPrescription = () => {
-    const done = () => { window.removeEventListener("afterprint", done); document.body.classList.remove("journey-rx-printing"); };
+  const printPrescription = async () => {
+    const choice = await promptPrintHeaderOption();
+    if (!choice) return;
+    const done = () => {
+      window.removeEventListener("afterprint", done);
+      document.body.classList.remove("journey-rx-printing");
+      document.body.classList.remove("journey-rx-with-header");
+    };
     document.body.classList.add("journey-rx-printing");
+    if (choice === "with") document.body.classList.add("journey-rx-with-header");
     window.addEventListener("afterprint", done);
     setTimeout(() => window.print(), 50);
   };
@@ -1327,10 +1334,19 @@ export default function PatientJourneyPage({ setNotice, onNavigate, selectedPati
               body.journey-rx-printing .journey-rx-modal-box,
               body.journey-rx-printing .journey-rx-print-area { position: static !important; overflow: visible !important; background: none !important; padding: 0 !important; border: none !important; height: auto !important; width: auto !important; box-shadow: none !important; }
               ${PRESCRIPTION_SHEET_PRINT_CSS}
-              body.journey-rx-printing .rx-sheet-header,
-              body.journey-rx-printing .rx-sheet-header *,
-              body.journey-rx-printing .rx-sheet-footer,
-              body.journey-rx-printing .rx-sheet-footer * {
+              @page {
+                margin: 0 !important;
+                @top-left { content: "" !important; }
+                @top-center { content: "" !important; }
+                @top-right { content: "" !important; }
+                @bottom-left { content: "" !important; }
+                @bottom-center { content: "" !important; }
+                @bottom-right { content: "" !important; }
+              }
+              body.journey-rx-printing:not(.journey-rx-with-header) .rx-sheet-header,
+              body.journey-rx-printing:not(.journey-rx-with-header) .rx-sheet-header *,
+              body.journey-rx-printing:not(.journey-rx-with-header) .rx-sheet-footer,
+              body.journey-rx-printing:not(.journey-rx-with-header) .rx-sheet-footer * {
                 visibility: hidden !important;
               }
             }

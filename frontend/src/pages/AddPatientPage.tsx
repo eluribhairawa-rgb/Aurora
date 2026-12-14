@@ -142,7 +142,16 @@ export default function AddPatientPage({ setNotice, onNavigate, onCreate }: Prop
   const handleSelectExistingPatient = (patient: Patient) => {
     setExistingPatient(patient);
     setPatientId(patient.patient_id);
-    setFirstName(patient.name || "");
+    const rawExistingName = (patient.name || "").trim();
+    const titleMatch = rawExistingName.match(/^(Mr|Mrs|Ms)\.?\s+(.*)$/i);
+    if (titleMatch) {
+      const t = titleMatch[1].toLowerCase();
+      setNameTitle(t === "mr" ? "Mr." : t === "mrs" ? "Mrs." : "Ms.");
+      setFirstName(titleMatch[2] || "");
+    } else {
+      setNameTitle("");
+      setFirstName(rawExistingName);
+    }
     setLastName(patient.last_name || "");
     setDob(patient.dob || "");
     if (patient.dob) {
@@ -201,6 +210,7 @@ export default function AddPatientPage({ setNotice, onNavigate, onCreate }: Prop
   }, [registrationDate]);
 
   // Personal information state
+  const [nameTitle, setNameTitle] = useState<"" | "Mr." | "Mrs." | "Ms.">("");
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [dob, setDob] = useState("");
@@ -476,6 +486,7 @@ export default function AddPatientPage({ setNotice, onNavigate, onCreate }: Prop
   };
 
   const resetPatientDetailsForm = () => {
+    setNameTitle("");
     setFirstName("");
     setLastName("");
     setDob("");
@@ -563,21 +574,22 @@ export default function AddPatientPage({ setNotice, onNavigate, onCreate }: Prop
       }
     }
 
-    let fName = firstName.trim();
+    let fName = firstName.trim().replace(/^(Mr|Mrs|Ms)\.?\s+/i, "").trim();
     let lName = lastName.trim();
     if (!lName && fName.includes(" ")) {
       const parts = fName.split(/\s+/);
       fName = parts[0];
       lName = parts.slice(1).join(" ");
     }
-    const fullName = `${fName} ${lName}`.trim() || fName;
+    const titledFName = nameTitle ? `${nameTitle} ${fName}`.trim() : fName;
+    const fullName = `${titledFName} ${lName}`.trim() || titledFName;
     const ageGender = `${age || "-"} / ${gender || "Not specified"}`;
     setRegistering(true);
 
     try {
       let createdPatientId = "";
       const payload: Record<string, unknown> = {
-        name: fName,
+        name: titledFName,
         last_name: lName,
         dob: dob || undefined,
         age: age ? parseInt(String(age), 10) : undefined,
@@ -2298,14 +2310,33 @@ export default function AddPatientPage({ setNotice, onNavigate, onCreate }: Prop
             <label style={{ fontSize: "12.5px", fontWeight: 600, color: "#334155", display: "block", marginBottom: "6px" }}>
               Patient Name <span style={{ color: "#ef4444" }}>*</span>
             </label>
-            <input
-              type="text"
-              value={firstName}
-              onChange={(e) => setFirstName(e.target.value.replace(/[^a-zA-Z\s]/g, ""))}
-              placeholder="Enter patient name"
-              className="pharmacy-rx-search-input"
-              style={{ height: "42px", padding: "0 14px", borderRadius: "8px", border: "1px solid #cbd5e1", width: "100%", boxSizing: "border-box" }}
-            />
+            <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+              <select
+                value={nameTitle}
+                aria-label="Title"
+                onChange={(e) => {
+                  const val = e.target.value as "" | "Mr." | "Mrs." | "Ms.";
+                  setNameTitle(val);
+                  if (val === "Mr.") setGender("Male");
+                  else if (val === "Mrs." || val === "Ms.") setGender("Female");
+                }}
+                className="pharmacy-rx-search-input"
+                style={{ height: "42px", padding: "0 8px", borderRadius: "8px", border: "1px solid #cbd5e1", width: "78px", flexShrink: 0, boxSizing: "border-box", background: "#ffffff", color: "#1e293b", fontWeight: 600 }}
+              >
+                <option value="">Title</option>
+                <option value="Mr.">Mr.</option>
+                <option value="Mrs.">Mrs.</option>
+                <option value="Ms.">Ms.</option>
+              </select>
+              <input
+                type="text"
+                value={firstName}
+                onChange={(e) => setFirstName(e.target.value.replace(/[^a-zA-Z\s]/g, ""))}
+                placeholder="Enter patient name"
+                className="pharmacy-rx-search-input"
+                style={{ height: "42px", padding: "0 14px", borderRadius: "8px", border: "1px solid #cbd5e1", width: "100%", boxSizing: "border-box" }}
+              />
+            </div>
           </div>
 
           <div>

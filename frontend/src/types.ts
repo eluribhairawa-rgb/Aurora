@@ -28,7 +28,8 @@ export type ModuleId =
   | "lab-diagnostics"
   | "analytics"
   | "emergency"
-  | "patient-reach-ai";
+  | "patient-reach-ai"
+  | (string & {});
 
 export interface UserTypeOption {
   value: UserType;

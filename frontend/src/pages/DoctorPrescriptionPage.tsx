@@ -7,7 +7,7 @@ import { API_BASE } from "../lib/constants";
 import type { DoctorSchedule, Notice } from "../types";
 import PrescriptionSheet, { PRESCRIPTION_SHEET_PRINT_CSS } from "../components/PrescriptionSheet";
 import type { PrescriptionSheetProps } from "../components/PrescriptionSheet";
-import { buildHospaiPrintFooterCss } from "../lib/printViaIframe";
+import { buildHospaiPrintFooterCss, promptPrintHeaderOption } from "../lib/printViaIframe";
 
 type Props = {
   setNotice: Dispatch<SetStateAction<Notice | null>>;
@@ -620,14 +620,28 @@ export default function DoctorPrescriptionPage({ setNotice, onOpenPatient, onNav
     setEditingRxLabel("");
   };
 
-  const handlePrintSoftCopy = () => {
-    setPrintWithHeaderFooter(true);
-    const reset = () => setPrintWithHeaderFooter(false);
-    window.addEventListener("afterprint", reset, { once: true });
+  const runPrescriptionPrint = (withHeader: boolean, afterDone?: () => void) => {
+    setPrintWithHeaderFooter(withHeader);
+    const reset = () => {
+      window.removeEventListener("afterprint", reset);
+      setPrintWithHeaderFooter(false);
+      afterDone?.();
+    };
+    window.addEventListener("afterprint", reset);
     setTimeout(() => {
       window.print();
       setTimeout(reset, 500);
     }, 80);
+  };
+
+  const handlePrintSoftCopy = () => {
+    runPrescriptionPrint(true);
+  };
+
+  const handlePrintWithChoice = async () => {
+    const choice = await promptPrintHeaderOption();
+    if (!choice) return;
+    runPrescriptionPrint(choice === "with");
   };
 
   // Search registered patients manually & Directory
@@ -1208,11 +1222,15 @@ export default function DoctorPrescriptionPage({ setNotice, onOpenPatient, onNav
   };
 
   // Print a specific older prescription in the exact HospAI A4 format without touching the active form
-  const handlePrintOlderRx = (rx: any) => {
+  const handlePrintOlderRx = async (rx: any) => {
+    const choice = await promptPrintHeaderOption();
+    if (!choice) return;
     setPrintingOlderRx(rx);
+    setPrintWithHeaderFooter(choice === "with");
     const cleanup = () => {
       window.removeEventListener("afterprint", cleanup);
       setPrintingOlderRx(null);
+      setPrintWithHeaderFooter(false);
     };
     window.addEventListener("afterprint", cleanup);
     setTimeout(() => window.print(), 250);
@@ -1291,12 +1309,21 @@ export default function DoctorPrescriptionPage({ setNotice, onOpenPatient, onNav
       setDepartment(patient.department);
     }
 
-    // Parse age and gender if available
+    // Parse age and gender safely even when only one of them is present (e.g., "Female" without age)
+    let parsedAge = "";
+    let parsedGender = "";
     if (patient.ageGender) {
-      const parts = patient.ageGender.split("/").map((p) => p.trim());
-      if (parts[0]) setPatientAge(parts[0]);
-      if (parts[1]) setPatientGender(parts[1]);
+      const parts = patient.ageGender.split("/").map((p) => p.trim()).filter(Boolean);
+      for (const part of parts) {
+        const lower = part.toLowerCase();
+        if (["male", "m"].includes(lower)) parsedGender = "Male";
+        else if (["female", "f"].includes(lower)) parsedGender = "Female";
+        else if (["other", "o"].includes(lower)) parsedGender = "Other";
+        else if (/^\d+/.test(part)) parsedAge = part.replace(/[^0-9]/g, "");
+      }
     }
+    setPatientAge(parsedAge);
+    if (parsedGender) setPatientGender(parsedGender);
 
     // Symptoms
     if (patient.symptoms) {
@@ -1582,14 +1609,21 @@ export default function DoctorPrescriptionPage({ setNotice, onOpenPatient, onNav
 
       // 5. If print was requested, open print dialog and clear form after print; otherwise clear immediately
       if (andPrint) {
-        // The consultation is already saved and completed above. Print first, and clear the form only once the
-        // print dialog has closed (printed or cancelled): clearing straight after window.print() could blank the sheet.
-        const finish = () => {
-          window.removeEventListener("afterprint", finish);
+        // The consultation is already saved and completed above. Ask whether to print with or without
+        // header/footer, and clear the form only once the print dialog has closed.
+        const choice = await promptPrintHeaderOption();
+        if (!choice) {
           clearPrescriptionForm();
-        };
-        window.addEventListener("afterprint", finish);
-        setTimeout(() => window.print(), 400);
+        } else {
+          setPrintWithHeaderFooter(choice === "with");
+          const finish = () => {
+            window.removeEventListener("afterprint", finish);
+            setPrintWithHeaderFooter(false);
+            clearPrescriptionForm();
+          };
+          window.addEventListener("afterprint", finish);
+          setTimeout(() => window.print(), 400);
+        }
       } else {
         clearPrescriptionForm();
       }
@@ -1905,6 +1939,15 @@ export default function DoctorPrescriptionPage({ setNotice, onOpenPatient, onNav
             display: none !important;
           }
           ${!printWithHeaderFooter ? `
+          @page {
+            margin: 0 !important;
+            @top-left { content: "" !important; }
+            @top-center { content: "" !important; }
+            @top-right { content: "" !important; }
+            @bottom-left { content: "" !important; }
+            @bottom-center { content: "" !important; }
+            @bottom-right { content: "" !important; }
+          }
           .rx-sheet-header,
           .rx-sheet-header *,
           .rx-sheet-footer,
@@ -3519,8 +3562,8 @@ export default function DoctorPrescriptionPage({ setNotice, onOpenPatient, onNav
                   type="button"
                   className="rx-outline-btn"
                   style={{ padding: "5px 10px", fontSize: "12px" }}
-                  onClick={() => window.print()}
-                  title="Print on hospital letterhead (without header and footer)"
+                  onClick={() => void handlePrintWithChoice()}
+                  title="Print prescription (choose with or without header)"
                 >
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                     <polyline points="6 9 6 2 18 2 18 9" />

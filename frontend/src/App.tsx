@@ -625,12 +625,15 @@ function App() {
     if (itemId === "employees") return hasPermission("admin.users.read");
     // Doctor Clinicals: attending doctors (linked login) and admins only.
     if (itemId === "doctor-clinicals" && !scopedDoctor && !isNurseUser(user) && !isAdmin) return false;
+    const assigned = new Set(user?.module_access || []);
+    if (isAdmin || assigned.has(itemId)) return hasPermission(permission);
     return hasModuleAccess(moduleId) && hasPermission(permission);
   };
   // Mirrors the page-access check applied on navigation, so role dashboards only offer reachable pages.
   const canOpenPage = (targetPage: string) => {
     const nav = NAV_ITEMS.find((item) => item.id === targetPage);
-    if (!hasModuleAccess(nav?.module || PAGE_MODULE_MAP[targetPage])) return false;
+    const assigned = new Set(user?.module_access || []);
+    if (!isAdmin && !assigned.has(targetPage) && !hasModuleAccess(nav?.module || PAGE_MODULE_MAP[targetPage])) return false;
     return nav ? canAccessNavItem(nav.id, nav.permission, nav.module) : true;
   };
   const sidebarNavItems = useMemo(

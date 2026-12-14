@@ -288,12 +288,12 @@ def _generate_pdf(patient_name, doc_type, ocr_text, date_str=None) -> bytes:
 
     def _cell_label_value(label: str, value: str, x: float, y: float, w: float, h: float = 12):
         pdf.set_xy(x, y)
-        pdf.set_fill_color(248, 252, 255)
-        pdf.set_draw_color(210, 226, 236)
+        pdf.set_fill_color(255, 255, 255)
+        pdf.set_draw_color(200, 200, 200)
         pdf.rect(x, y, w, h, style="DF")
         pdf.set_xy(x + 2.5, y + 2)
         pdf.set_font("Helvetica", "B", 7)
-        pdf.set_text_color(59, 89, 111)
+        pdf.set_text_color(60, 60, 60)
         pdf.cell(w - 5, 3.5, _pdf_clean(label.upper()), ln=True)
         pdf.set_x(x + 2.5)
         pdf.set_font("Helvetica", "", 8.5)
@@ -334,10 +334,10 @@ def _generate_pdf(patient_name, doc_type, ocr_text, date_str=None) -> bytes:
     def _section(title: str):
         _ensure_space(15)
         pdf.ln(2)
-        pdf.set_fill_color(231, 247, 250)
-        pdf.set_draw_color(190, 222, 233)
+        pdf.set_fill_color(255, 255, 255)
+        pdf.set_draw_color(180, 180, 180)
         pdf.set_font("Helvetica", "B", 10)
-        pdf.set_text_color(11, 95, 118)
+        pdf.set_text_color(0, 0, 0)
         pdf.cell(effective_width, 8, _pdf_clean(title), border=1, fill=True, ln=True)
         pdf.set_text_color(0, 0, 0)
 
@@ -368,8 +368,8 @@ def _generate_pdf(patient_name, doc_type, ocr_text, date_str=None) -> bytes:
         col_w = effective_width / col_count
         _ensure_space(8)
         pdf.set_font("Helvetica", "B", 8)
-        pdf.set_fill_color(241, 248, 252)
-        pdf.set_draw_color(215, 226, 236)
+        pdf.set_fill_color(245, 245, 245)
+        pdf.set_draw_color(200, 200, 200)
         for cell in cells:
             pdf.cell(col_w, 7, _pdf_clean(cell)[:24], border=1, fill=True)
         pdf.ln(7)
@@ -527,21 +527,21 @@ def _generate_standard_report_pdf(payload: dict) -> bytes:
     def _section(title: str):
         _ensure_space(15)
         pdf.ln(2)
-        pdf.set_fill_color(231, 247, 250)
-        pdf.set_draw_color(190, 222, 233)
+        pdf.set_fill_color(255, 255, 255)
+        pdf.set_draw_color(180, 180, 180)
         pdf.set_font("Helvetica", "B", 10)
-        pdf.set_text_color(11, 95, 118)
+        pdf.set_text_color(0, 0, 0)
         pdf.cell(effective_width, 8, _clean(title), border=1, fill=True, ln=True)
         pdf.set_text_color(0, 0, 0)
 
     def _cell_label_value(label: str, value: str, x: float, y: float, w: float, h: float = 12):
         pdf.set_xy(x, y)
-        pdf.set_fill_color(248, 252, 255)
-        pdf.set_draw_color(210, 226, 236)
+        pdf.set_fill_color(255, 255, 255)
+        pdf.set_draw_color(200, 200, 200)
         pdf.rect(x, y, w, h, style="DF")
         pdf.set_xy(x + 2.5, y + 2)
         pdf.set_font("Helvetica", "B", 7)
-        pdf.set_text_color(59, 89, 111)
+        pdf.set_text_color(60, 60, 60)
         pdf.cell(w - 5, 3.5, _clean(label.upper()), ln=True)
         pdf.set_x(x + 2.5)
         pdf.set_font("Helvetica", "", 8.5)
@@ -579,8 +579,8 @@ def _generate_standard_report_pdf(payload: dict) -> bytes:
 
         _ensure_space(8)
         pdf.set_font("Helvetica", "B", 8)
-        pdf.set_fill_color(241, 248, 252)
-        pdf.set_draw_color(215, 226, 236)
+        pdf.set_fill_color(245, 245, 245)
+        pdf.set_draw_color(200, 200, 200)
         for h, w in zip(headers, col_widths):
             pdf.cell(w, 7, _clean(h)[:30], border=1, fill=True)
         pdf.ln(7)

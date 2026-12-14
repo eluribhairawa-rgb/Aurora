@@ -60,6 +60,9 @@ export function buildHospaiPrintFooterCss(): string {
   return `
   @page {
     margin-bottom: 22mm !important;
+    @top-left { content: "" !important; }
+    @top-center { content: "" !important; }
+    @top-right { content: "" !important; }
     @bottom-left { content: "${cssText}"; text-align: left; ${FOOTER_TEXT_BOX} }
     ${centre}
     @bottom-right { content: "Page " counter(page) " of " counter(pages); text-align: right; ${FOOTER_TEXT_BOX} }
@@ -211,6 +214,9 @@ function applySharedHospaiPrintFrame(html: string): string {
         margin-bottom: 21mm !important;
         margin-left: 10mm !important;
         margin-right: 10mm !important;
+        @top-left { content: "" !important; }
+        @top-center { content: "" !important; }
+        @top-right { content: "" !important; }
       }
       * { box-sizing: border-box; }
       html { background: #fff !important; }
@@ -315,13 +321,96 @@ function applySharedHospaiPrintFrame(html: string): string {
   return appendSharedHospaiPrintFooter(output);
 }
 
-export function printViaIframe(
-  html: string,
-  options?: string | { frameId?: string; skipHeaderFooter?: boolean }
-): void {
-  const frameId = typeof options === "string" ? options : (options?.frameId ?? "__hospai_print_frame__");
-  const skipHeaderFooter = typeof options === "object" && !!options?.skipHeaderFooter;
+export type PrintHeaderChoice = "with" | "without";
 
+/**
+ * Shows a lightweight in-page dialog asking whether to print with the hospital
+ * header & footer (plain paper / PDF) or without (pre-printed letterhead).
+ */
+export function promptPrintHeaderOption(): Promise<PrintHeaderChoice | null> {
+  return new Promise((resolve) => {
+    const existing = document.getElementById("__hospai_print_choice_modal__");
+    if (existing) existing.remove();
+
+    const overlay = document.createElement("div");
+    overlay.id = "__hospai_print_choice_modal__";
+    overlay.setAttribute(
+      "style",
+      "position:fixed;inset:0;background:rgba(15,23,42,0.55);z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;"
+    );
+
+    const card = document.createElement("div");
+    card.setAttribute(
+      "style",
+      "background:#ffffff;border-radius:14px;padding:22px 24px;width:100%;max-width:410px;box-shadow:0 20px 45px rgba(15,23,42,0.25);box-sizing:border-box;"
+    );
+
+    const title = document.createElement("h3");
+    title.textContent = "Print Options";
+    title.setAttribute("style", "margin:0 0 6px;font-size:17px;font-weight:800;color:#0f172a;");
+
+    const desc = document.createElement("p");
+    desc.textContent = "Choose whether to print with the hospital header and footer, or without them for pre-printed letterhead.";
+    desc.setAttribute("style", "margin:0 0 18px;font-size:13.5px;line-height:1.45;color:#475569;");
+
+    const btnCol = document.createElement("div");
+    btnCol.setAttribute("style", "display:flex;flex-direction:column;gap:10px;");
+
+    const btnWith = document.createElement("button");
+    btnWith.type = "button";
+    btnWith.textContent = "With Header";
+    btnWith.setAttribute(
+      "style",
+      "padding:10px 16px;border-radius:8px;border:none;background:#1B3B5A;color:#ffffff;font-size:14px;font-weight:700;cursor:pointer;"
+    );
+
+    const btnWithout = document.createElement("button");
+    btnWithout.type = "button";
+    btnWithout.textContent = "Without Header (Letterhead)";
+    btnWithout.setAttribute(
+      "style",
+      "padding:10px 16px;border-radius:8px;border:1.5px solid #1B3B5A;background:#ffffff;color:#1B3B5A;font-size:14px;font-weight:700;cursor:pointer;"
+    );
+
+    const btnCancel = document.createElement("button");
+    btnCancel.type = "button";
+    btnCancel.textContent = "Cancel";
+    btnCancel.setAttribute(
+      "style",
+      "padding:8px 16px;border-radius:8px;border:1px solid #cbd5e1;background:#f8fafc;color:#475569;font-size:13px;font-weight:600;cursor:pointer;margin-top:2px;"
+    );
+
+    const cleanup = (result: PrintHeaderChoice | null) => {
+      window.removeEventListener("keydown", onKeyDown);
+      overlay.remove();
+      resolve(result);
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") cleanup(null);
+    };
+
+    btnWith.onclick = () => cleanup("with");
+    btnWithout.onclick = () => cleanup("without");
+    btnCancel.onclick = () => cleanup(null);
+    overlay.onclick = (e) => {
+      if (e.target === overlay) cleanup(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+
+    btnCol.appendChild(btnWith);
+    btnCol.appendChild(btnWithout);
+    btnCol.appendChild(btnCancel);
+    card.appendChild(title);
+    card.appendChild(desc);
+    card.appendChild(btnCol);
+    overlay.appendChild(card);
+    document.body.appendChild(overlay);
+    btnWith.focus();
+  });
+}
+
+function executePrintViaIframe(html: string, frameId: string, skipHeaderFooter: boolean): void {
   const existing = document.getElementById(frameId);
   if (existing) existing.remove();
 
@@ -333,7 +422,22 @@ export function printViaIframe(
   );
   document.body.appendChild(iframe);
 
-  const letterheadMarginCss = `<style data-hospai-letterhead-space>@page { margin-top: 42mm !important; margin-bottom: 22mm !important; }</style>`;
+  const letterheadMarginCss = `<style data-hospai-letterhead-space>
+    @page {
+      size: A4 portrait;
+      margin: 0 !important;
+      @top-left { content: "" !important; }
+      @top-center { content: "" !important; }
+      @top-right { content: "" !important; }
+      @bottom-left { content: "" !important; }
+      @bottom-center { content: "" !important; }
+      @bottom-right { content: "" !important; }
+    }
+    @media print {
+      html, body { margin: 0 !important; }
+      body { padding: 42mm 14mm 22mm 14mm !important; box-sizing: border-box !important; }
+    }
+  </style>`;
   const standardizedHtml = skipHeaderFooter
     ? (html.includes("</head>") ? html.replace("</head>", `${letterheadMarginCss}</head>`) : `${letterheadMarginCss}${html}`)
     : applySharedHospaiPrintFrame(html);
@@ -361,4 +465,30 @@ export function printViaIframe(
   };
 
   iframe.src = url;
+}
+
+export function printViaIframe(
+  html: string,
+  options?: string | { frameId?: string; skipHeaderFooter?: boolean }
+): void {
+  const frameId = typeof options === "string" ? options : (options?.frameId ?? "__hospai_print_frame__");
+  const explicitSkip = typeof options === "object" ? options?.skipHeaderFooter : undefined;
+
+  // Narrow sticker labels (< 400px) skip the header choice modal.
+  const bodyWidthMatch = html.match(/<body[^>]*style="[^"]*width:\s*(\d+)px/i);
+  const isNarrowLabel = !!bodyWidthMatch && Number(bodyWidthMatch[1]) < 400;
+
+  if (typeof explicitSkip === "boolean") {
+    executePrintViaIframe(html, frameId, explicitSkip);
+    return;
+  }
+  if (isNarrowLabel) {
+    executePrintViaIframe(html, frameId, false);
+    return;
+  }
+
+  void promptPrintHeaderOption().then((choice) => {
+    if (!choice) return;
+    executePrintViaIframe(html, frameId, choice === "without");
+  });
 }

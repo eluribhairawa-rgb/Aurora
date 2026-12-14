@@ -21,7 +21,9 @@ export default function PreBookingPage({ setNotice, onNavigate }: Props) {
   const { departments, doctors: doctorList, loading: directoryLoading } = useDoctorDirectory();
 
   // Tab 1 Form State
+  const [nameTitle, setNameTitle] = useState<"" | "Mr." | "Ms." | "Mrs.">("");
   const [patientName, setPatientName] = useState("");
+  const [gender, setGender] = useState("");
   const [phoneCountryCode, setPhoneCountryCode] = useState("+91");
   const [phone, setPhone] = useState("");
   const [dob, setDob] = useState("");
@@ -180,8 +182,10 @@ export default function PreBookingPage({ setNotice, onNavigate }: Props) {
 
     setIsSubmitting(true);
     try {
+      const cleanName = patientName.trim().replace(/^(Mr|Mrs|Ms)\.?\s+/i, "").trim();
+      const titledName = nameTitle ? `${nameTitle} ${cleanName}`.trim() : cleanName;
       const payload = {
-        patient_name: patientName.trim(),
+        patient_name: titledName,
         phone: cleanDigits,
         phone_country_code: phoneCountryCode,
         dob: dob || undefined,
@@ -201,11 +205,13 @@ export default function PreBookingPage({ setNotice, onNavigate }: Props) {
 
       setNotice({
         type: "success",
-        message: `Appointment successfully pre-booked for ${patientName}! (Booking ID #${res.pre_booking.id})`,
+        message: `Appointment successfully pre-booked for ${titledName}! (Booking ID #${res.pre_booking.id})`,
       });
 
       // Reset form
+      setNameTitle("");
       setPatientName("");
+      setGender("");
       setPhone("");
       setDob("");
       setAge("");
@@ -223,7 +229,9 @@ export default function PreBookingPage({ setNotice, onNavigate }: Props) {
   };
 
   const handleResetForm = () => {
+    setNameTitle("");
     setPatientName("");
+    setGender("");
     setPhone("");
     setPhoneCountryCode("+91");
     setDob("");
@@ -598,26 +606,59 @@ export default function PreBookingPage({ setNotice, onNavigate }: Props) {
                 <label style={{ display: "block", fontSize: "13px", fontWeight: 600, color: "#334155", marginBottom: "6px" }}>
                   Patient Name <span style={{ color: "#dc2626" }}>*</span>
                 </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="Enter patient full name"
-                  value={patientName}
-                  onChange={(e) => setPatientName(e.target.value)}
-                  style={{
-                    width: "100%",
-                    height: "40px",
-                    padding: "0 12px",
-                    borderRadius: "8px",
-                    border: "1.5px solid #cbd5e1",
-                    fontSize: "14px",
-                    outline: "none",
-                    boxSizing: "border-box",
-                    backgroundColor: "#ffffff",
-                  }}
-                  onFocus={(e) => (e.target.style.borderColor = "#0284c7")}
-                  onBlur={(e) => (e.target.style.borderColor = "#cbd5e1")}
-                />
+                <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+                  <select
+                    value={nameTitle}
+                    aria-label="Title"
+                    onChange={(e) => {
+                      const val = e.target.value as "" | "Mr." | "Ms." | "Mrs.";
+                      setNameTitle(val);
+                      if (val === "Mr.") setGender("Male");
+                      else if (val === "Mrs." || val === "Ms.") setGender("Female");
+                    }}
+                    style={{
+                      width: "78px",
+                      flexShrink: 0,
+                      height: "40px",
+                      padding: "0 8px",
+                      borderRadius: "8px",
+                      border: "1.5px solid #cbd5e1",
+                      fontSize: "14px",
+                      fontWeight: 600,
+                      outline: "none",
+                      boxSizing: "border-box",
+                      backgroundColor: "#ffffff",
+                      color: "#0f172a",
+                    }}
+                    onFocus={(e) => (e.target.style.borderColor = "#0284c7")}
+                    onBlur={(e) => (e.target.style.borderColor = "#cbd5e1")}
+                  >
+                    <option value="">Title</option>
+                    <option value="Mr.">Mr.</option>
+                    <option value="Ms.">Ms.</option>
+                    <option value="Mrs.">Mrs.</option>
+                  </select>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Enter patient full name"
+                    value={patientName}
+                    onChange={(e) => setPatientName(e.target.value)}
+                    style={{
+                      width: "100%",
+                      height: "40px",
+                      padding: "0 12px",
+                      borderRadius: "8px",
+                      border: "1.5px solid #cbd5e1",
+                      fontSize: "14px",
+                      outline: "none",
+                      boxSizing: "border-box",
+                      backgroundColor: "#ffffff",
+                    }}
+                    onFocus={(e) => (e.target.style.borderColor = "#0284c7")}
+                    onBlur={(e) => (e.target.style.borderColor = "#cbd5e1")}
+                  />
+                </div>
               </div>
 
               {/* Mobile Number with Country Code Dropdown (Mandatory) */}
@@ -689,6 +730,35 @@ export default function PreBookingPage({ setNotice, onNavigate }: Props) {
                   onFocus={(e) => (e.target.style.borderColor = "#0284c7")}
                   onBlur={(e) => (e.target.style.borderColor = "#cbd5e1")}
                 />
+              </div>
+
+              {/* Gender (Optional) */}
+              <div>
+                <label style={{ display: "block", fontSize: "13px", fontWeight: 600, color: "#334155", marginBottom: "6px" }}>
+                  Gender <span style={{ fontSize: "12px", color: "#64748b", fontWeight: 400 }}>(Optional)</span>
+                </label>
+                <select
+                  value={gender}
+                  onChange={(e) => setGender(e.target.value)}
+                  style={{
+                    width: "100%",
+                    height: "40px",
+                    padding: "0 12px",
+                    borderRadius: "8px",
+                    border: "1.5px solid #cbd5e1",
+                    fontSize: "14px",
+                    outline: "none",
+                    boxSizing: "border-box",
+                    backgroundColor: "#ffffff",
+                  }}
+                  onFocus={(e) => (e.target.style.borderColor = "#0284c7")}
+                  onBlur={(e) => (e.target.style.borderColor = "#cbd5e1")}
+                >
+                  <option value="">Select gender (optional)</option>
+                  <option value="Male">Male</option>
+                  <option value="Female">Female</option>
+                  <option value="Other">Other</option>
+                </select>
               </div>
 
               {/* Email ID (Optional) */}

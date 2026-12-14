@@ -334,11 +334,10 @@ export default function PatientBillsPaymentsPage({ setNotice, onNavigate, select
         },
       ],
     });
-    printViaIframe(html, { skipHeaderFooter: true });
+    printViaIframe(html);
   };
 
-  /** Print selected visit bills (default all) in a single clean invoice without invoice numbers,
-   * omitting hospital header and footer for pre-printed letterheads. */
+  /** Print selected visit bills (default all) in a single clean invoice without invoice numbers. */
   const handlePrintAllBills = () => {
     const p = patientData?.patient;
     const allVisitBills: any[] = patientData?.bills || [];
@@ -423,7 +422,7 @@ export default function PatientBillsPaymentsPage({ setNotice, onNavigate, select
         <head>
           <title>Invoice - ${esc(p.name || p.patient_id)}</title>
           <style>
-            @page { size: A4 portrait; margin: 42mm 14mm 22mm 14mm; }
+            @page { size: A4 portrait; margin: 14mm; }
             * { box-sizing: border-box; }
             body { margin: 0; font-family: Arial, Helvetica, sans-serif; color: #111827; background: #fff; font-size: 12px; }
             .hospai-shared-report-row { display: none !important; }
@@ -596,7 +595,7 @@ export default function PatientBillsPaymentsPage({ setNotice, onNavigate, select
         </body>
       </html>
     `;
-    printViaIframe(html, { skipHeaderFooter: true });
+    printViaIframe(html);
   };
 
   const handleShareWhatsAppReceipt = (rcp: any) => {

@@ -4,7 +4,7 @@ import type { Dispatch, SetStateAction } from "react";
 import { Modal } from "../components/ui";
 import PrescriptionSheet, { PRESCRIPTION_SHEET_PRINT_CSS } from "../components/PrescriptionSheet";
 import type { PrescriptionSheetProps } from "../components/PrescriptionSheet";
-import { buildHospaiPrintFooterCss } from "../lib/printViaIframe";
+import { buildHospaiPrintFooterCss, promptPrintHeaderOption } from "../lib/printViaIframe";
 import { apiFetch, reportError } from "../lib/api";
 import type { Notice } from "../types";
 import OpQueueTvDisplay from "./OpQueueTvDisplay";
@@ -565,14 +565,20 @@ export default function OpQueuePage({ setNotice, onOpenPatient, onNavigate, scop
     }
   };
 
-  const handlePrintRecentPrescription = (softCopy = false) => {
+  const handlePrintRecentPrescription = async (softCopy?: boolean) => {
+    let withHeader = softCopy;
+    if (withHeader === undefined) {
+      const choice = await promptPrintHeaderOption();
+      if (!choice) return;
+      withHeader = choice === "with";
+    }
     const done = () => {
       window.removeEventListener("afterprint", done);
       document.body.classList.remove("opq-rx-printing");
       document.body.classList.remove("opq-rx-softcopy");
     };
     document.body.classList.add("opq-rx-printing");
-    if (softCopy) document.body.classList.add("opq-rx-softcopy");
+    if (withHeader) document.body.classList.add("opq-rx-softcopy");
     window.addEventListener("afterprint", done);
     setTimeout(() => window.print(), 50);
   };
@@ -1184,6 +1190,15 @@ export default function OpQueuePage({ setNotice, onOpenPatient, onNavigate, scop
               body.opq-rx-printing .opq-rx-modal-box,
               body.opq-rx-printing .opq-rx-print-area { position: static !important; overflow: visible !important; background: none !important; padding: 0 !important; border: none !important; height: auto !important; width: auto !important; box-shadow: none !important; }
               ${PRESCRIPTION_SHEET_PRINT_CSS}
+              @page {
+                margin: 0 !important;
+                @top-left { content: "" !important; }
+                @top-center { content: "" !important; }
+                @top-right { content: "" !important; }
+                @bottom-left { content: "" !important; }
+                @bottom-center { content: "" !important; }
+                @bottom-right { content: "" !important; }
+              }
               body.opq-rx-printing:not(.opq-rx-softcopy) .rx-sheet-header,
               body.opq-rx-printing:not(.opq-rx-softcopy) .rx-sheet-header *,
               body.opq-rx-printing:not(.opq-rx-softcopy) .rx-sheet-footer,
@@ -1222,7 +1237,7 @@ export default function OpQueuePage({ setNotice, onOpenPatient, onNavigate, scop
                 <button
                   type="button"
                   disabled={!rxModal.sheet}
-                  onClick={() => handlePrintRecentPrescription(false)}
+                  onClick={() => void handlePrintRecentPrescription()}
                   style={{
                     padding: "6px 14px",
                     borderRadius: 8,

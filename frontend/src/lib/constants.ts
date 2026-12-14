@@ -97,10 +97,25 @@ export const NAV_ITEMS: NavItem[] = [
   { id: "settings", label: "Settings", module: "settings" },
 ];
 
-// "analytics" is hospital-wide executive data, limited to Admin / Super Admin on the backend.
-const EXCLUDED_MODULES: ModuleId[] = ["settings", "hrms", "insurance-desk", "consent-desk", "employees", "analytics"];
+const EXCLUDED_MODULES: ModuleId[] = ["hrms", "insurance-desk", "consent-desk"];
 
 const MODULE_CUSTOM_INFO: Partial<Record<ModuleId, { label: string; description: string }>> = {
+  patients: {
+    label: "Pre-booking & Patients",
+    description: "Access to Pre-booking and Patients directory.",
+  },
+  analytics: {
+    label: "Analysis",
+    description: "Access to hospital-wide analytics and performance trends.",
+  },
+  employees: {
+    label: "Employee Management",
+    description: "Access to Employee Management.",
+  },
+  settings: {
+    label: "Settings",
+    description: "Access to system settings.",
+  },
   "ip-management": {
     label: "Inpatient (IPD) Management",
     description: "Access to Inpatient Admissions, Patient Tracking, and Nursing Station.",
@@ -148,8 +163,18 @@ export const MODULE_OPTIONS: ModuleOption[] = (() => {
   return options;
 })();
 
-export const DEFAULT_MODULE_ACCESS: ModuleId[] = ["dashboard", "patients", "bed-management", "ip-management", "emergency", "patient-reach-ai"];
+export const DEFAULT_MODULE_ACCESS: ModuleId[] = [];
 export const ALL_ASSIGNABLE_MODULES: ModuleId[] = MODULE_OPTIONS.map((module) => module.value);
+
+/** Every visible sidebar module and sub-module for granular selection in Employee Management. */
+export const MODULE_ACCESS_ITEMS: Array<{ id: ModuleId; label: string; group: string; parentModule?: ModuleId }> =
+  NAV_ITEMS.filter((item) => !item.hidden).map((item) => ({
+    id: item.id as ModuleId,
+    label: item.label,
+    group: item.group || (item.id === "settings" ? "admin" : "overview"),
+    parentModule: item.module,
+  }));
+export const ALL_ASSIGNABLE_SUBMODULE_IDS: ModuleId[] = MODULE_ACCESS_ITEMS.map((item) => item.id);
 
 export const ADMIN_PERMISSIONS: string[] = [
   "patients.read", "patients.write", "patients.delete",
@@ -359,7 +384,7 @@ export const EMPTY_SIGNUP_FORM: SignupForm = {
   email: "",
   phone: "",
   user_type: "normal",
-  module_access: [...DEFAULT_MODULE_ACCESS],
+  module_access: [],
   job_role: "",
   doctor_name: "",
   department: "",

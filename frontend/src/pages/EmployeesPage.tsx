@@ -5,7 +5,7 @@ import type { Dispatch, FormEvent, SetStateAction } from "react";
 import { FiChevronRight, FiSearch, FiUsers } from "react-icons/fi";
 import StatCard from "../components/StatCard";
 import { Badge, Button, Checkbox, ConfirmDialog, Input, Label, Select, Table, TableCell, TableHead, TableRow, Tabs, TabsContent, TabsTrigger, Textarea } from "../components/ui";
-import { ALL_ASSIGNABLE_MODULES, DEFAULT_MODULE_ACCESS, EMPTY_SIGNUP_FORM, MODULE_OPTIONS, NAV_ITEMS, USER_TYPE_LABELS, USER_TYPE_OPTIONS } from "../lib/constants";
+import { ALL_ASSIGNABLE_SUBMODULE_IDS, DEFAULT_MODULE_ACCESS, EMPTY_SIGNUP_FORM, MODULE_ACCESS_ITEMS, NAV_ITEMS, USER_TYPE_LABELS, USER_TYPE_OPTIONS } from "../lib/constants";
 import { apiFetch, reportError } from "../lib/api";
 import { formatDate } from "../lib/format";
 import { JOB_TITLE_GROUPS, JOB_TITLES } from "../lib/jobRoles";
@@ -49,32 +49,17 @@ const GROUP_LABEL_MAP: Record<string, string> = {
   admin: "Administration",
 };
 
-const MODULE_GROUP_DEFINITIONS: Array<{ title: string; modules: ModuleId[] }> = (() => {
-  const groupsMap: Record<string, ModuleId[]> = {};
-  
-  for (const item of NAV_ITEMS) {
-    if (item.module && MODULE_OPTIONS.some((opt) => opt.value === item.module)) {
-      const grp = item.group || "overview";
-      if (!groupsMap[grp]) {
-        groupsMap[grp] = [];
-      }
-      if (!groupsMap[grp].includes(item.module)) {
-        groupsMap[grp].push(item.module);
-      }
-    }
-  }
-  
-  const order = ["overview", "op-management", "emergency", "inpatient", "pharmacy", "lab-diagnostics", "billing", "admin"];
-  for (const k of Object.keys(groupsMap)) {
-    if (!order.includes(k)) order.push(k);
-  }
-  return order
-    .filter((key) => groupsMap[key] && groupsMap[key].length > 0)
-    .map((key) => ({
-      title: GROUP_LABEL_MAP[key] || key,
-      modules: groupsMap[key],
-    }));
-})();
+const MODULE_GROUP_ORDER = [
+  "overview",
+  "op-management",
+  "emergency",
+  "inpatient",
+  "lab-diagnostics",
+  "pharmacy",
+  "billing",
+  "patient-reach-ai",
+  "admin",
+];
 
 type ModuleAccessPanelProps = {
   selectedModules: ModuleId[];
@@ -83,56 +68,78 @@ type ModuleAccessPanelProps = {
 
 function ModuleAccessPanel({ selectedModules, onChange }: ModuleAccessPanelProps) {
   const selected = new Set(selectedModules || []);
-  const explicitlyGrouped = new Set(MODULE_GROUP_DEFINITIONS.flatMap((group) => group.modules));
-  const groups = MODULE_GROUP_DEFINITIONS.map((group) => ({
-    ...group,
-    options: MODULE_OPTIONS.filter((module) => group.modules.includes(module.value)),
-  }));
-  const ungrouped = MODULE_OPTIONS.filter((module) => !explicitlyGrouped.has(module.value));
-  if (ungrouped.length > 0) groups[groups.length - 1].options.push(...ungrouped);
 
-  const toggle = (moduleName: ModuleId) => {
+  const isItemChecked = (item: (typeof MODULE_ACCESS_ITEMS)[number]) =>
+    selected.has(item.id) || (!!item.parentModule && selected.has(item.parentModule));
+
+  const groups = MODULE_GROUP_ORDER.map((groupKey) => ({
+    key: groupKey,
+    title: GROUP_LABEL_MAP[groupKey] || groupKey,
+    items: MODULE_ACCESS_ITEMS.filter((item) => item.group === groupKey),
+  })).filter((group) => group.items.length > 0);
+
+  const toggle = (item: (typeof MODULE_ACCESS_ITEMS)[number]) => {
     const next = new Set(selected);
-    if (next.has(moduleName)) next.delete(moduleName);
-    else next.add(moduleName);
-    onChange(ALL_ASSIGNABLE_MODULES.filter((module) => next.has(module)));
+    const currentlyChecked = isItemChecked(item);
+    if (currentlyChecked) {
+      next.delete(item.id);
+      // If access was granted via a legacy parent module ID, expand it into its remaining siblings
+      // so unchecking this sub-module only removes this sub-module.
+      if (item.parentModule && next.has(item.parentModule)) {
+        next.delete(item.parentModule);
+        for (const sib of MODULE_ACCESS_ITEMS) {
+          if (sib.parentModule === item.parentModule && sib.id !== item.id) {
+            next.add(sib.id);
+          }
+        }
+      }
+    } else {
+      next.add(item.id);
+    }
+    onChange(Array.from(next));
   };
+
+  const allSelected = MODULE_ACCESS_ITEMS.length > 0 && MODULE_ACCESS_ITEMS.every((item) => isItemChecked(item));
 
   return (
     <section className="employee-module-access span-3" aria-labelledby="employee-module-access-title">
       <div className="employee-module-access-header">
         <div>
           <h5 id="employee-module-access-title">Module Access</h5>
-          <p className="muted">Select the modules this employee can access.</p>
+          <p className="muted">Select the modules and sub-modules this employee can access.</p>
         </div>
         <div className="employee-module-access-actions" aria-label="Module permission actions">
-          <button type="button" className="employee-module-access-action" onClick={() => onChange([...ALL_ASSIGNABLE_MODULES])}>Select All</button>
-          <button type="button" className="employee-module-access-action" onClick={() => onChange([])}>Clear All</button>
+          <label htmlFor="employee-module-select-all" className="employee-module-option" style={{ cursor: "pointer", fontWeight: 700, padding: "4px 10px" }}>
+            <Checkbox
+              id="employee-module-select-all"
+              checked={allSelected}
+              onChange={() => onChange(allSelected ? [] : [...ALL_ASSIGNABLE_SUBMODULE_IDS])}
+            />
+            <span>Select All</span>
+          </label>
         </div>
       </div>
 
       <div className="employee-module-groups">
         {groups.map((group) => (
-          group.options.length > 0 && (
-            <section key={group.title} className="employee-module-group" aria-label={group.title}>
-              <h6>{group.title}</h6>
-              <div className="employee-module-grid">
-                {group.options.map((module) => {
-                  const checkboxId = `employee-module-${module.value}`;
-                  return (
-                    <label key={module.value} htmlFor={checkboxId} className="employee-module-option">
-                      <Checkbox
-                        id={checkboxId}
-                        checked={selected.has(module.value)}
-                        onChange={() => toggle(module.value)}
-                      />
-                      <span>{module.label}</span>
-                    </label>
-                  );
-                })}
-              </div>
-            </section>
-          )
+          <section key={group.key} className="employee-module-group" aria-label={group.title}>
+            <h6>{group.title}</h6>
+            <div className="employee-module-grid">
+              {group.items.map((item) => {
+                const checkboxId = `employee-module-${item.id}`;
+                return (
+                  <label key={item.id} htmlFor={checkboxId} className="employee-module-option">
+                    <Checkbox
+                      id={checkboxId}
+                      checked={isItemChecked(item)}
+                      onChange={() => toggle(item)}
+                    />
+                    <span>{item.label}</span>
+                  </label>
+                );
+              })}
+            </div>
+          </section>
         ))}
       </div>
     </section>
@@ -359,7 +366,7 @@ export default function EmployeesPage({ setNotice, canWriteEmployees }: Props) {
       job_role: employee.job_role || "",
       doctor_name: employee.doctor_name || "",
       user_type: employee.user_type || "normal",
-      module_access: employee.module_access && employee.module_access.length > 0 ? employee.module_access.filter(mId => ALL_ASSIGNABLE_MODULES.includes(mId)) : DEFAULT_MODULE_ACCESS,
+      module_access: employee.module_access && employee.module_access.length > 0 ? employee.module_access : DEFAULT_MODULE_ACCESS,
     });
   };
 
@@ -457,7 +464,7 @@ export default function EmployeesPage({ setNotice, canWriteEmployees }: Props) {
                       <h4>Employment Information</h4>
                       <p>Employee ID: {emp.employee_id}</p>
                       <p>User Type: {USER_TYPE_LABELS[emp.user_type || ""] || USER_TYPE_LABELS.normal}</p>
-                      <p>Modules: {(emp.module_access || DEFAULT_MODULE_ACCESS).filter(mId => ALL_ASSIGNABLE_MODULES.includes(mId)).map(mId => NAV_ITEMS.find(n => n.module === mId)?.label || mId).join(", ")}</p>
+                      <p>Modules: {(emp.module_access || DEFAULT_MODULE_ACCESS).map(mId => NAV_ITEMS.find(n => n.id === mId || n.module === mId)?.label || mId).join(", ") || "None"}</p>
                       <p>Job Title: {emp.job_role || "-"}</p>
                       {isDoctorRole(emp.job_role) && <p>Linked Doctor: {emp.doctor_name || "Not linked"}</p>}
                       <p>Department: {emp.department || "-"}</p>
