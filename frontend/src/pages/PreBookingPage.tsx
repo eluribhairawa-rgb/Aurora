@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useMemo } from "react";
 import type { Dispatch, SetStateAction } from "react";
-import type { Notice, PreBookingRecord } from "../types";
+import type { Notice, Patient, PreBookingRecord } from "../types";
 import { apiFetch, reportError } from "../lib/api";
 import { calculateAgeFromDob } from "../lib/format";
 import { useDoctorDirectory, doctorsInDepartment, isDoctorUnavailable } from "../lib/doctorDirectory";
 import PhoneInput from "../components/PhoneInput";
+import PatientSearchPicker from "../components/PatientSearchPicker";
 import { formatPhone, toWhatsAppNumber, COUNTRY_CODE_RULES } from "../lib/phone";
 import { Modal } from "../components/ui";
 
@@ -21,8 +22,35 @@ export default function PreBookingPage({ setNotice, onNavigate }: Props) {
   const { departments, doctors: doctorList, loading: directoryLoading } = useDoctorDirectory();
 
   // Tab 1 Form State
+  const [selectedExistingPatient, setSelectedExistingPatient] = useState<Patient | null>(null);
   const [nameTitle, setNameTitle] = useState<"" | "Mr." | "Ms." | "Mrs.">("");
   const [patientName, setPatientName] = useState("");
+
+  const applyExistingPatient = (p: Patient | null) => {
+    setSelectedExistingPatient(p);
+    if (!p) return;
+    const rawFull = [p.name, (p as any).middle_name, p.last_name].filter(Boolean).join(" ").trim();
+    const titleMatch = rawFull.match(/^(Mr\.|Mrs\.|Ms\.|Mr|Mrs|Ms)\s+(.*)$/i);
+    if (titleMatch) {
+      const t = titleMatch[1].replace(/\.$/, "");
+      const norm = t.charAt(0).toUpperCase() + t.slice(1).toLowerCase() + ".";
+      setNameTitle((norm === "Mr." || norm === "Mrs." || norm === "Ms.") ? norm : "");
+      setPatientName(titleMatch[2].trim());
+    } else {
+      setNameTitle("");
+      setPatientName(rawFull);
+    }
+    const rawPhone = String(p.phone || "").replace(/\D/g, "");
+    const cc = String((p as any).phone_country_code || "+91");
+    setPhoneCountryCode(cc);
+    const ccDigits = cc.replace(/\D/g, "");
+    setPhone(rawPhone.startsWith(ccDigits) && rawPhone.length > ccDigits.length + 6 ? rawPhone.slice(ccDigits.length) : rawPhone);
+    if ((p as any).dob) setDob(String((p as any).dob).slice(0, 10));
+    if (p.age != null && String(p.age).trim() !== "") setAge(String(p.age));
+    if (p.gender) setGender(String(p.gender));
+    if ((p as any).email) setEmail(String((p as any).email));
+    setNotice({ type: "success", message: `Existing patient ${rawFull} (${p.patient_id}) selected. Details auto-filled.` });
+  };
   const [gender, setGender] = useState("");
   const [phoneCountryCode, setPhoneCountryCode] = useState("+91");
   const [phone, setPhone] = useState("");
@@ -185,6 +213,7 @@ export default function PreBookingPage({ setNotice, onNavigate }: Props) {
       const cleanName = patientName.trim().replace(/^(Mr|Mrs|Ms)\.?\s+/i, "").trim();
       const titledName = nameTitle ? `${nameTitle} ${cleanName}`.trim() : cleanName;
       const payload = {
+        patient_id: selectedExistingPatient?.patient_id || undefined,
         patient_name: titledName,
         phone: cleanDigits,
         phone_country_code: phoneCountryCode,
@@ -209,6 +238,7 @@ export default function PreBookingPage({ setNotice, onNavigate }: Props) {
       });
 
       // Reset form
+      setSelectedExistingPatient(null);
       setNameTitle("");
       setPatientName("");
       setGender("");
@@ -229,6 +259,7 @@ export default function PreBookingPage({ setNotice, onNavigate }: Props) {
   };
 
   const handleResetForm = () => {
+    setSelectedExistingPatient(null);
     setNameTitle("");
     setPatientName("");
     setGender("");
@@ -600,6 +631,57 @@ export default function PreBookingPage({ setNotice, onNavigate }: Props) {
 
           {/* Form Content */}
           <form onSubmit={handleBookAppointment} style={{ padding: "28px 28px" }}>
+            {/* Existing Patient Lookup */}
+            <div
+              style={{
+                background: selectedExistingPatient ? "#f0fdfa" : "#f8fafc",
+                border: selectedExistingPatient ? "1.5px solid #0f766e" : "1px solid #cbd5e1",
+                borderRadius: "10px",
+                padding: "14px 16px",
+                marginBottom: "22px",
+              }}
+            >
+              {selectedExistingPatient ? (
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
+                  <div>
+                    <div style={{ fontSize: "13px", fontWeight: 700, color: "#0f766e" }}>
+                      Existing Patient Linked · UHID: {selectedExistingPatient.patient_id}
+                    </div>
+                    <div style={{ fontSize: "13.5px", fontWeight: 600, color: "#0f172a", marginTop: "2px" }}>
+                      {[selectedExistingPatient.name, selectedExistingPatient.last_name].filter(Boolean).join(" ")}
+                      {selectedExistingPatient.phone ? ` · ${selectedExistingPatient.phone}` : ""}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleResetForm()}
+                    style={{
+                      padding: "6px 12px",
+                      borderRadius: "6px",
+                      border: "1px solid #cbd5e1",
+                      background: "#ffffff",
+                      color: "#334155",
+                      fontSize: "12.5px",
+                      fontWeight: 600,
+                      cursor: "pointer",
+                    }}
+                  >
+                    Clear / New Patient
+                  </button>
+                </div>
+              ) : (
+                <div>
+                  <div style={{ fontSize: "12.5px", fontWeight: 700, color: "#334155", marginBottom: "8px" }}>
+                    Already registered? Search Existing Patient (auto-fills details &amp; links UHID)
+                  </div>
+                  <PatientSearchPicker
+                    onSelect={applyExistingPatient}
+                    placeholder="Search existing patient by Name, UHID, or Mobile number..."
+                  />
+                </div>
+              )}
+            </div>
+
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: "20px" }}>
               {/* Patient Name (Mandatory) */}
               <div>

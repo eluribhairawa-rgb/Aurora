@@ -192,6 +192,7 @@ def patients_create(request: Request, payload: dict = Body(...), db: Session = D
         "insurance_provider": str(payload.get("insurance_provider") or "").strip() or None,
         "insurance_policy_no": str(payload.get("insurance_policy_no") or "").strip() or None,
         "registration_date": payload.get("registration_date"),
+        "registration_time": payload.get("registration_time"),
     }
     lq.add_patient(db, data, hospital_id=hospital_id)
     visit_type = str(payload.get("visit_type") or "OP").strip().upper()

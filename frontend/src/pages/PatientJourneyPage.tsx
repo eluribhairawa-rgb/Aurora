@@ -704,10 +704,13 @@ export default function PatientJourneyPage({ setNotice, onNavigate, selectedPati
               <button
                 type="button"
                 className="pharmacy-btn-outline"
-                style={{ height: "38px", padding: "0 14px", fontWeight: 600 }}
+                style={{ height: "38px", padding: "0 14px", fontWeight: 600, display: "inline-flex", alignItems: "center", gap: "6px" }}
                 onClick={() => void openHistory("vitals")}
               >
-                ❤️ Vitals
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#0f766e" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
+                </svg>
+                Vitals
               </button>
               <button
                 type="button"

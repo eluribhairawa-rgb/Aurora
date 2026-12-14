@@ -210,8 +210,8 @@ def lab_bill_create(request: Request, payload: dict = Body(...), db: Session = D
 @router.put("/bills/{invoice_id}")
 def lab_bill_update(invoice_id: int, request: Request, payload: dict = Body(...), db: Session = Depends(get_audited_db),
                     user: dict = Depends(get_current_user), hospital_id: int = Depends(current_hospital_id)):
-    if (user.get("user_type") or "").strip().lower() != "super_admin":
-        raise HTTPException(status_code=403, detail="Only Super Admin can edit bills.")
+    if not security.can_edit_bills(user):
+        raise HTTPException(status_code=403, detail="Only Super Admin or authorized users can edit bills.")
     existing = lb.get_lab_bill(db, invoice_id)
     if not existing:
         raise HTTPException(status_code=404, detail="Bill not found.")

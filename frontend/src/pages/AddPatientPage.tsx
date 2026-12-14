@@ -191,7 +191,38 @@ export default function AddPatientPage({ setNotice, onNavigate, onCreate, canEdi
     setNotice({ type: "info", message: "Cleared existing patient. Switched to New Patient Registration." });
   };
 
+  const currentTimeHHMMSS = () => {
+    const now = new Date();
+    return `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}:${String(now.getSeconds()).padStart(2, "0")}`;
+  };
   const [registrationDate, setRegistrationDate] = useState(() => new Date().toLocaleDateString("en-CA"));
+  const [registrationTime, setRegistrationTime] = useState(() => currentTimeHHMMSS());
+  const [registrationTimeEdited, setRegistrationTimeEdited] = useState(false);
+  const [timePickerOpen, setTimePickerOpen] = useState(false);
+
+  const formatTime12Hr = (hhmmss: string) => {
+    const parts = (hhmmss || "00:00:00").split(":");
+    const h24 = parseInt(parts[0] || "0", 10);
+    const m = String(parseInt(parts[1] || "0", 10)).padStart(2, "0");
+    const s = String(parseInt(parts[2] || "0", 10)).padStart(2, "0");
+    const period = h24 >= 12 ? "PM" : "AM";
+    const h12 = String(h24 % 12 || 12).padStart(2, "0");
+    return `${h12}:${m}:${s} ${period}`;
+  };
+
+  const setTimeParts12Hr = (h12: number, m: number, s: number, period: "AM" | "PM") => {
+    let h24 = h12 % 12;
+    if (period === "PM") h24 += 12;
+    const next = `${String(h24).padStart(2, "0")}:${String(Math.min(59, Math.max(0, m))).padStart(2, "0")}:${String(Math.min(59, Math.max(0, s))).padStart(2, "0")}`;
+    setRegistrationTimeEdited(true);
+    setRegistrationTime(next);
+  };
+
+  useEffect(() => {
+    if (registrationTimeEdited) return;
+    const id = window.setInterval(() => setRegistrationTime(currentTimeHHMMSS()), 1000);
+    return () => window.clearInterval(id);
+  }, [registrationTimeEdited]);
 
   const fetchNextUhid = async (targetDate = registrationDate) => {
     try {
@@ -610,6 +641,7 @@ export default function AddPatientPage({ setNotice, onNavigate, onCreate, canEdi
         insurance_provider: visitType !== "OP" ? insuranceProvider.trim() || undefined : undefined,
         insurance_policy_no: visitType !== "OP" ? policyNumber.trim() || undefined : undefined,
         registration_date: registrationDate,
+        registration_time: registrationTime || undefined,
       };
 
       if (onCreate) {
@@ -1578,12 +1610,159 @@ export default function AddPatientPage({ setNotice, onNavigate, onCreate, canEdi
           </p>
         </div>
 
-        {/* Interactive Registration Date Picker */}
-        <DateCalendarPicker
-          variant="pill"
-          value={registrationDate}
-          onChange={setRegistrationDate}
-        />
+        {/* Interactive Registration Date & 12-Hour Live Time Pickers */}
+        <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "nowrap", position: "relative" }}>
+          <DateCalendarPicker
+            variant="pill"
+            value={registrationDate}
+            onChange={setRegistrationDate}
+          />
+          <button
+            type="button"
+            className="hosp-dashboard-pill hosp-dashboard-date-pill"
+            title={registrationTimeEdited ? "Custom registration time (click to edit or resume live)" : "Live registration time (click to edit)"}
+            aria-label="Registration time"
+            onClick={() => setTimePickerOpen((o) => !o)}
+            style={{
+              display: "inline-flex",
+              flexDirection: "row",
+              alignItems: "center",
+              gap: "8px",
+              padding: "0 14px",
+              cursor: "pointer",
+              fontVariantNumeric: "tabular-nums",
+              whiteSpace: "nowrap",
+            }}
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="10" />
+              <polyline points="12 6 12 12 16 14" />
+            </svg>
+            <span style={{ fontWeight: 700, fontSize: "13px" }}>{formatTime12Hr(registrationTime)}</span>
+          </button>
+          {timePickerOpen && (() => {
+            const parts = (registrationTime || "00:00:00").split(":");
+            const h24 = parseInt(parts[0] || "0", 10);
+            const curH12 = h24 % 12 || 12;
+            const curM = parseInt(parts[1] || "0", 10);
+            const curS = parseInt(parts[2] || "0", 10);
+            const curPeriod: "AM" | "PM" = h24 >= 12 ? "PM" : "AM";
+            const selStyle = {
+              padding: "6px 22px 6px 8px",
+              borderRadius: "6px",
+              border: "1px solid #cbd5e1",
+              fontSize: "13px",
+              fontWeight: 700,
+              color: "#0f172a",
+              backgroundColor: "#fff",
+              cursor: "pointer",
+              width: "66px",
+              minWidth: "66px",
+              flexShrink: 0,
+              boxSizing: "border-box" as const,
+            };
+            return (
+              <div
+                style={{
+                  position: "absolute",
+                  top: "calc(100% + 6px)",
+                  right: 0,
+                  zIndex: 10050,
+                  background: "#ffffff",
+                  border: "1px solid #cbd5e1",
+                  borderRadius: "10px",
+                  boxShadow: "0 12px 28px rgba(15, 23, 42, 0.16)",
+                  padding: "12px 14px",
+                  minWidth: "320px",
+                }}
+              >
+                <div style={{ fontSize: "11.5px", fontWeight: 700, color: "#64748b", marginBottom: "8px", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+                  Edit Registration Time (12-hr)
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "nowrap" }}>
+                  <select
+                    aria-label="Hour"
+                    value={curH12}
+                    onChange={(e) => setTimeParts12Hr(parseInt(e.target.value, 10), curM, curS, curPeriod)}
+                    style={selStyle}
+                  >
+                    {Array.from({ length: 12 }, (_, i) => i + 1).map((h) => (
+                      <option key={h} value={h}>{String(h).padStart(2, "0")}</option>
+                    ))}
+                  </select>
+                  <span style={{ fontWeight: 700 }}>:</span>
+                  <select
+                    aria-label="Minute"
+                    value={curM}
+                    onChange={(e) => setTimeParts12Hr(curH12, parseInt(e.target.value, 10), curS, curPeriod)}
+                    style={selStyle}
+                  >
+                    {Array.from({ length: 60 }, (_, i) => i).map((m) => (
+                      <option key={m} value={m}>{String(m).padStart(2, "0")}</option>
+                    ))}
+                  </select>
+                  <span style={{ fontWeight: 700 }}>:</span>
+                  <select
+                    aria-label="Second"
+                    value={curS}
+                    onChange={(e) => setTimeParts12Hr(curH12, curM, parseInt(e.target.value, 10), curPeriod)}
+                    style={selStyle}
+                  >
+                    {Array.from({ length: 60 }, (_, i) => i).map((s) => (
+                      <option key={s} value={s}>{String(s).padStart(2, "0")}</option>
+                    ))}
+                  </select>
+                  <select
+                    aria-label="AM or PM"
+                    value={curPeriod}
+                    onChange={(e) => setTimeParts12Hr(curH12, curM, curS, e.target.value as "AM" | "PM")}
+                    style={{ ...selStyle, width: "72px", minWidth: "72px" }}
+                  >
+                    <option value="AM">AM</option>
+                    <option value="PM">PM</option>
+                  </select>
+                </div>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "10px", gap: "8px" }}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRegistrationTimeEdited(false);
+                      setRegistrationTime(currentTimeHHMMSS());
+                    }}
+                    style={{
+                      padding: "5px 10px",
+                      borderRadius: "6px",
+                      border: "1px solid #cbd5e1",
+                      background: "#f8fafc",
+                      fontSize: "12px",
+                      fontWeight: 600,
+                      color: "#1B3B5A",
+                      cursor: "pointer",
+                    }}
+                  >
+                    Now (Live)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTimePickerOpen(false)}
+                    style={{
+                      padding: "5px 12px",
+                      borderRadius: "6px",
+                      border: "none",
+                      background: "#1B3B5A",
+                      fontSize: "12px",
+                      fontWeight: 700,
+                      color: "#ffffff",
+                      cursor: "pointer",
+                    }}
+                  >
+                    Done
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
+        </div>
       </div>
 
       {duplicateInfo && (

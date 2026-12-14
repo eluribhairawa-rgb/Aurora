@@ -712,17 +712,33 @@ def _next_period_based_uhid_suffix(used_suffixes, dt):
 
 
 
-def _resolve_custom_timestamp(date_str):
-    """Combine a YYYY-MM-DD string with the current IST time into a timezone-aware datetime, or return None."""
+def _resolve_custom_timestamp(date_str, time_str=None):
+    """Combine a YYYY-MM-DD string with an optional HH:MM[:SS] time (or current IST time) into a timezone-aware datetime."""
     if not date_str:
         return None
-    day_part = str(date_str).strip().split("T")[0].split(" ")[0]
+    raw = str(date_str).strip()
+    day_part = raw.split("T")[0].split(" ")[0]
     try:
         d = datetime.strptime(day_part, "%Y-%m-%d").date()
     except ValueError:
         return None
-    now_ist = current_ist_datetime()
-    return datetime.combine(d, now_ist.time(), tzinfo=IST_TIMEZONE)
+    parsed_time = None
+    t_raw = str(time_str or "").strip()
+    if not t_raw and "T" in raw:
+        t_raw = raw.split("T", 1)[1].strip()
+    elif not t_raw and " " in raw:
+        t_raw = raw.split(" ", 1)[1].strip()
+    if t_raw:
+        t_clean = t_raw.replace("Z", "").split("+")[0].split(".")[0].strip()
+        for fmt in ("%H:%M:%S", "%H:%M"):
+            try:
+                parsed_time = datetime.strptime(t_clean, fmt).time()
+                break
+            except ValueError:
+                continue
+    if parsed_time is None:
+        parsed_time = current_ist_datetime().time()
+    return datetime.combine(d, parsed_time, tzinfo=IST_TIMEZONE)
 
 
 def generate_patient_id(db, hospital_id=None, target_date=None, reserve=False):
@@ -846,7 +862,7 @@ def get_patient_by_phone(db, phone, hospital_id=None):
 
 def add_patient(db, data, hospital_id=None):
     scoped_hospital_id = hospital_id or data.get("hospital_id") or resolve_hospital_id(db)
-    custom_ts = _resolve_custom_timestamp(data.get("registration_date"))
+    custom_ts = _resolve_custom_timestamp(data.get("registration_date"), data.get("registration_time"))
 
     with get_connection(db) as conn:
         cursor = conn.cursor()

@@ -52,6 +52,8 @@ ASSIGNABLE_MODULES = (
     "billing-overview", "billing-patient-bills", "billing-ip-discharge", "billing-advances-refunds",
     "billing-doctor-payouts", "billing-reports-day-close",
     "reach-survey-management", "reach-survey-templates", "reach-whatsapp-templates", "reach-survey-reports",
+    # Special grantable capability (super_admin grants to normal users only, never to admin)
+    "bill-edit",
 )
 DEFAULT_NORMAL_MODULES = ("dashboard", "patients", "patient-reach-ai")
 
@@ -267,6 +269,23 @@ def default_modules_for_legacy(access_role: Optional[str], legacy_role: Optional
     if lr == "staff":
         return ["dashboard", "patient-registration", "patients", "queue-management", "billing"]
     return list(DEFAULT_NORMAL_MODULES)
+
+
+def can_edit_bills(user: Optional[dict]) -> bool:
+    """Only super_admin — or normal users explicitly granted 'bill-edit' by super_admin — may edit bills."""
+    if not user:
+        return False
+    ut = (user.get("user_type") or "").strip().lower()
+    if ut == "super_admin":
+        return True
+    if ut == "admin":
+        return False
+    raw = user.get("module_access") or []
+    if isinstance(raw, str):
+        mods = [p.strip().lower() for p in raw.split(",") if p.strip()]
+    else:
+        mods = [str(m).strip().lower() for m in raw]
+    return "bill-edit" in mods
 
 
 def normalize_module_access(raw_modules, user_type: Optional[str] = None, access_role: Optional[str] = None, legacy_role: Optional[str] = None) -> list[str]:

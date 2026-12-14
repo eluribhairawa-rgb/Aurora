@@ -392,8 +392,9 @@ def pharmacy_invoice_update(
     user: dict = Depends(require_permissions("pharmacy.read")),
     hospital_id: int = Depends(current_hospital_id),
 ):
-    if (user.get("user_type") or "").strip().lower() != "super_admin":
-        raise HTTPException(status_code=403, detail="Only Super Admin can edit pharmacy bills.")
+    import security
+    if not security.can_edit_bills(user):
+        raise HTTPException(status_code=403, detail="Only Super Admin or authorized users can edit pharmacy bills.")
 
     existing = lq.get_invoice_by_id(db, invoice_id)
     if not existing or (existing.get("module") or "").upper() != "PHARMACY":
@@ -503,7 +504,59 @@ def pharmacy_invoice_update(
                 raise HTTPException(status_code=400, detail="Cannot edit payments on a bill that has a linked refund request.")
         payment_ts = old_pay_rows[0]["created_at"] if old_pay_rows else existing.get("created_at")
 
-        # 1. Replace pharmacy_sales rows
+        # 1. Restore stock for old pharmacy_sales rows
+        for old_s in old_sales:
+            old_qty = float(old_s.get("quantity") or 0)
+            if old_qty <= 0:
+                continue
+            cur.execute(
+                """
+                SELECT pharmacy_inventory_id, stock_source, ABS(delta_qty) AS qty
+                FROM stock_movements
+                WHERE ref_table = 'pharmacy_sales' AND ref_id = ? AND movement_type = 'dispense'
+                ORDER BY id ASC
+                """,
+                (old_s["id"],),
+            )
+            orig_moves = [dict(r) for r in cur.fetchall()]
+            if orig_moves:
+                for mv in orig_moves:
+                    restore_qty = float(mv["qty"] or 0)
+                    if restore_qty <= 0:
+                        continue
+                    cur.execute(
+                        "UPDATE pharmacy_inventory SET qty_available = qty_available + ?, quantity = quantity + ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                        (int(round(restore_qty)), restore_qty, mv["pharmacy_inventory_id"]),
+                    )
+                    cur.execute(
+                        """
+                        INSERT INTO stock_movements (pharmacy_inventory_id, stock_source, movement_type, delta_qty, ref_table, ref_id, actor)
+                        VALUES (?, ?, 'adjustment', ?, 'invoices', ?, ?)
+                        """,
+                        (mv["pharmacy_inventory_id"], mv["stock_source"] or "CASH", int(round(restore_qty)), int(invoice_id), username),
+                    )
+            else:
+                old_name = (old_s.get("medicine_name") or "").strip()
+                if old_name:
+                    cur.execute(
+                        "SELECT id, stock_source FROM pharmacy_inventory WHERE LOWER(TRIM(medicine_name)) = LOWER(?) ORDER BY expiry_date ASC NULLS LAST, id ASC LIMIT 1",
+                        (old_name,),
+                    )
+                    b_row = cur.fetchone()
+                    if b_row:
+                        cur.execute(
+                            "UPDATE pharmacy_inventory SET qty_available = qty_available + ?, quantity = quantity + ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                            (int(round(old_qty)), old_qty, b_row["id"]),
+                        )
+                        cur.execute(
+                            """
+                            INSERT INTO stock_movements (pharmacy_inventory_id, stock_source, movement_type, delta_qty, ref_table, ref_id, actor)
+                            VALUES (?, ?, 'adjustment', ?, 'invoices', ?, ?)
+                            """,
+                            (b_row["id"], b_row["stock_source"] or "CASH", int(round(old_qty)), int(invoice_id), username),
+                        )
+
+        # 2. Replace pharmacy_sales rows & deduct stock for new medicines (FEFO)
         cur.execute("DELETE FROM pharmacy_sales WHERE invoice_id = ?", (int(invoice_id),))
         for it in cleaned_items:
             cur.execute(
@@ -513,6 +566,7 @@ def pharmacy_invoice_update(
                     patient_id, prescription_ref, payment_mode, stock_source,
                     admission_id, indent_id, billing_type
                 ) VALUES (?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP), ?, ?, ?, ?, ?, ?, ?)
+                RETURNING id
                 """,
                 (
                     it["medicine_name"], it["quantity"], it["unit_price"], it["amount"],
@@ -526,6 +580,44 @@ def pharmacy_invoice_update(
                     base_sale.get("billing_type") or ("cash" if primary_mode != "insurance" else "insurance"),
                 ),
             )
+            new_sale_id = cur.fetchone()["id"]
+            # Deduct from matching inventory batch(es) using FEFO (skip silently if custom/non-inventory item)
+            cur.execute(
+                """
+                SELECT id, qty_available, stock_source
+                FROM pharmacy_inventory
+                WHERE LOWER(TRIM(medicine_name)) = LOWER(?) AND qty_available > 0
+                ORDER BY expiry_date ASC NULLS LAST, id ASC
+                """,
+                (it["medicine_name"].strip(),),
+            )
+            avail_batches = [dict(r) for r in cur.fetchall()]
+            if avail_batches:
+                total_avail = sum(float(b["qty_available"] or 0) for b in avail_batches)
+                if it["quantity"] > total_avail:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Insufficient stock for {it['medicine_name']} (available: {int(total_avail)}, requested: {int(it['quantity'])}).",
+                    )
+                remaining_to_deduct = float(it["quantity"])
+                for b in avail_batches:
+                    if remaining_to_deduct <= 0:
+                        break
+                    take = min(remaining_to_deduct, float(b["qty_available"] or 0))
+                    if take <= 0:
+                        continue
+                    cur.execute(
+                        "UPDATE pharmacy_inventory SET qty_available = qty_available - ?, quantity = GREATEST(quantity - ?, 0), updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                        (int(round(take)), take, b["id"]),
+                    )
+                    cur.execute(
+                        """
+                        INSERT INTO stock_movements (pharmacy_inventory_id, stock_source, movement_type, delta_qty, ref_table, ref_id, actor)
+                        VALUES (?, ?, 'dispense', ?, 'pharmacy_sales', ?, ?)
+                        """,
+                        (b["id"], b["stock_source"] or "CASH", -int(round(take)), new_sale_id, username),
+                    )
+                    remaining_to_deduct -= take
 
         # 2. Replace invoice_payments so revenue reflects ONLY the new paid amount
         cur.execute("DELETE FROM invoice_payments WHERE invoice_id = ?", (int(invoice_id),))

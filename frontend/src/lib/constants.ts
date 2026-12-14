@@ -201,6 +201,7 @@ export const SUPER_ADMIN_PERMISSIONS: string[] = [
 ];
 
 export const MODULE_PERMISSIONS: Record<ModuleId, string[]> = {
+  "bill-edit": [],
   dashboard: ["patients.read"],
   analytics: ["reports.read", "patients.read"],
   "patient-registration": ["patients.write"],

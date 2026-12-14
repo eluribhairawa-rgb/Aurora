@@ -611,6 +611,10 @@ function App() {
   const permissions = useMemo(() => resolvePermissions(user), [user]);
   const hasPermission = (permission?: string) => !permission || (!!user && permissions.includes(permission));
   const isAdmin = hasPermission("admin.use");
+  const canEditBills =
+    (user?.user_type || "").toLowerCase() === "super_admin" ||
+    ((user?.user_type || "").toLowerCase() !== "admin" &&
+      ((user?.module_access || []) as string[]).includes("bill-edit"));
   const hasModuleAccess = (moduleId?: import("./types").ModuleId) => {
     if (!moduleId || isAdmin) return true;
     if (moduleId === "dashboard" && isDoctorUser(user)) return true;
@@ -1691,7 +1695,7 @@ function App() {
             setNotice={setNotice}
             onDocumentSaved={refreshPatientData}
             onNavigate={navigateToPage}
-            canEditBills={(user?.user_type || "").toLowerCase() === "super_admin"}
+            canEditBills={canEditBills}
           />
         )}
 
@@ -1856,7 +1860,7 @@ function App() {
         )}
 
         {page === "lab-billing" && hasPermission("lab.read") && (
-          <LabBillingPage key={pageKeys[page] || 0} setNotice={setNotice} onNavigate={navigateToPage} canWrite={hasPermission("lab.write")} canEdit={(user?.user_type || "").toLowerCase() === "super_admin"} />
+          <LabBillingPage key={pageKeys[page] || 0} setNotice={setNotice} onNavigate={navigateToPage} canWrite={hasPermission("lab.write")} canEdit={canEditBills} />
         )}
         {page === "emergency-worklist" && hasPermission("patients.read") && (
           <EmergencyWorklistPage key={pageKeys[page] || 0} setNotice={setNotice} onNavigate={navigateToPage} />
@@ -1875,10 +1879,10 @@ function App() {
           <PharmacyOverview key={pageKeys[page] || 0} setNotice={setNotice} onNavigate={navigateToPage} />
         )}
         {(page === "pharmacy-op-dispense" || page === "pharmacy-dispense" || page === "pharmacy-billing-insurance") && hasPermission("pharmacy.read") && (
-          <PharmacyOpDispense key={pageKeys[page] || 0} setNotice={setNotice} onNavigate={navigateToPage} canEdit={(user?.user_type || "").toLowerCase() === "super_admin"} />
+          <PharmacyOpDispense key={pageKeys[page] || 0} setNotice={setNotice} onNavigate={navigateToPage} canEdit={canEditBills} />
         )}
         {(page === "pharmacy-ip-dispense" || page === "pharmacy-ward-indents" || page === "pharmacy-medication-orders" || page === "pharmacy-emar") && hasPermission("pharmacy.read") && (
-          <PharmacyIpDispense key={pageKeys[page] || 0} setNotice={setNotice} onNavigate={navigateToPage} canEdit={(user?.user_type || "").toLowerCase() === "super_admin"} />
+          <PharmacyIpDispense key={pageKeys[page] || 0} setNotice={setNotice} onNavigate={navigateToPage} canEdit={canEditBills} />
         )}
         {(page === "pharmacy-inventory" || page.startsWith("pharmacy-inventory-")) && hasPermission("pharmacy.read") && (
           <PharmacyInventoryStock key={pageKeys[page] || 0} setNotice={setNotice} onNavigate={navigateToPage} />
@@ -1902,7 +1906,7 @@ function App() {
           <PharmacySettings key={pageKeys[page] || 0} setNotice={setNotice} onNavigate={navigateToPage} />
         )}
 
-        {page === "employees" && hasPermission("admin.users.read") && <EmployeesPage key={pageKeys[page] || 0} setNotice={setNotice} canWriteEmployees={hasPermission("admin.users.update") || hasPermission("admin.users.create")} />}
+        {page === "employees" && hasPermission("admin.users.read") && <EmployeesPage key={pageKeys[page] || 0} setNotice={setNotice} canWriteEmployees={hasPermission("admin.users.update") || hasPermission("admin.users.create")} isSuperAdmin={(user?.user_type || "").toLowerCase() === "super_admin"} />}
 
         {page === "branding" && hasPermission("admin.use") && <BrandingPage key={pageKeys[page] || 0} setNotice={setNotice} />}
 

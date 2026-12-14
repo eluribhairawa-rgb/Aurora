@@ -2140,6 +2140,7 @@ def get_patient_bills_and_history(db: Session, patient_id_or_q: str):
 
             gross = to_decimal(inv.get("subtotal")) or tot
             disc = to_decimal(inv.get("discount")) or Decimal("0")
+            tax_amt = to_decimal(inv.get("tax")) or Decimal("0")
 
             bills_list.append({
                 "id": inv_id,
@@ -2149,6 +2150,7 @@ def get_patient_bills_and_history(db: Session, patient_id_or_q: str):
                 "service_desc": f"{inv.get('module')} · {inv.get('invoice_no')}",
                 "gross_amount": float(gross),
                 "discount_amount": float(disc),
+                "tax_amount": float(tax_amt),
                 "net_bill": float(tot),
                 "total_amount": float(tot),
                 "applied": float(paid),

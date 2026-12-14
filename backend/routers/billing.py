@@ -84,6 +84,9 @@ def billing_create_invoice(request: Request, payload: dict = Body(...), db: Sess
 def billing_update_invoice(invoice_id: int, request: Request, payload: dict = Body(...), db: Session = Depends(get_db),
                             user: dict = Depends(require_permissions("billing.write")),
                             hospital_id: int = Depends(current_hospital_id)):
+    import security
+    if not security.can_edit_bills(user):
+        raise HTTPException(status_code=403, detail="Only Super Admin or authorized users can edit bills.")
     res = bi.update_invoice_metadata_only(db, hospital_id, invoice_id, payload, user)
     log_audit_event(db, user, client_ip(request), "update", "billing_invoices", str(invoice_id), {"invoice_id": invoice_id, "version": res.get("version")})
     return res

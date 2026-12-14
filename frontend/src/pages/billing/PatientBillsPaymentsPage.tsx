@@ -381,9 +381,12 @@ export default function PatientBillsPaymentsPage({ setNotice, onNavigate, select
     const sorted = [...bills].sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")));
     const sum = (key: (b: any) => any) => sorted.reduce((t, b) => t + Number(key(b) || 0), 0);
     const totalGross = sum((b) => b.gross_amount ?? b.total_amount ?? b.net_bill);
+    const totalDiscount = sum((b) => b.discount_amount ?? b.discount);
+    const totalTax = sum((b) => b.tax_amount ?? b.tax);
     const totalBilled = sum((b) => b.total_amount ?? b.net_bill);
     const totalPaid = sum((b) => b.paid_amount ?? b.applied);
     const totalDue = sum((b) => b.due_amount ?? b.balance);
+    const effectiveTax = totalTax > 0.004 ? totalTax : Math.max(0, Math.round((totalBilled - totalGross + totalDiscount) * 100) / 100);
 
     // Flatten all line items (e.g., Doctor Consultation + individual Lab Billing test names) without invoice numbers.
     const lineItems: { name: string; amount: number }[] = [];
@@ -551,6 +554,8 @@ export default function PatientBillsPaymentsPage({ setNotice, onNavigate, select
           <div class="inv-totals-wrap">
             <div class="inv-totals">
               <div class="inv-total-row"><span>Gross</span><span>${money(totalGross)}</span></div>
+              ${totalDiscount > 0.004 ? `<div class="inv-total-row"><span>Discount</span><span>- ${money(totalDiscount)}</span></div>` : ""}
+              ${effectiveTax > 0.004 ? `<div class="inv-total-row"><span>GST / Tax</span><span>+ ${money(effectiveTax)}</span></div>` : ""}
               <div class="inv-total-row bold"><span>Net total</span><span>${money(totalBilled)}</span></div>
               <div class="inv-total-row"><span>Received</span><span>${money(totalPaid)}</span></div>
               <div class="inv-total-row balance"><span>Balance due</span><span>${money(totalDue)}</span></div>

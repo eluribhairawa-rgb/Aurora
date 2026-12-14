@@ -142,9 +142,18 @@ def admin_users_list(db: Session = Depends(get_db), _gate=Depends(require_permis
 @router.post("/admin/users")
 def admin_users_create(payload: dict = Body(...), db: Session = Depends(get_db),
                         hospital_id: int = Depends(current_hospital_id), _gate=Depends(require_permissions("admin.users.create"))):
+    actor_is_super = ((_gate or {}).get("user_type") or "").strip().lower() == "super_admin"
     requested_type = str(payload.get("user_type", "normal")).strip().lower()
     user_type = "super_admin" if requested_type == "super_admin" else ("admin" if requested_type == "admin" else "normal")
-    module_access = list(security.ASSIGNABLE_MODULES) if user_type in ("super_admin", "admin") else payload.get("module_access", [])
+    if user_type == "super_admin":
+        module_access = list(security.ASSIGNABLE_MODULES)
+    elif user_type == "admin":
+        module_access = [m for m in security.ASSIGNABLE_MODULES if m != "bill-edit"]
+    else:
+        raw_mods = list(payload.get("module_access", []) or [])
+        if not actor_is_super:
+            raw_mods = [m for m in raw_mods if str(m).strip().lower() != "bill-edit"]
+        module_access = raw_mods
     created_payload = {**payload, "user_type": user_type, "module_access": module_access}
     result = security.signup_employee(db, created_payload, allow_admin_creation=True, hospital_id=hospital_id)
     if not result.get("success"):
@@ -158,12 +167,20 @@ def admin_users_update(employee_id: str, payload: dict = Body(...), db: Session 
     if not target:
         raise HTTPException(status_code=404, detail="Employee not found")
     target = row_to_dict(target)
+    actor_is_super = ((_gate or {}).get("user_type") or "").strip().lower() == "super_admin"
     requested_type = str(payload.get("user_type", target.get("user_type") or "normal")).strip().lower()
     user_type = "super_admin" if requested_type == "super_admin" else ("admin" if requested_type == "admin" else "normal")
-    module_access = (
-        list(security.ASSIGNABLE_MODULES) if user_type in ("super_admin", "admin")
-        else security.normalize_module_access(payload.get("module_access", []), "normal")
-    )
+    if user_type == "super_admin":
+        module_access = list(security.ASSIGNABLE_MODULES)
+    elif user_type == "admin":
+        module_access = [m for m in security.ASSIGNABLE_MODULES if m != "bill-edit"]
+    else:
+        module_access = security.normalize_module_access(payload.get("module_access", []), "normal")
+        if not actor_is_super:
+            existing_mods = security.normalize_module_access(target.get("module_access"), "normal")
+            module_access = [m for m in module_access if m != "bill-edit"]
+            if "bill-edit" in existing_mods:
+                module_access.append("bill-edit")
     phones, phone_error = security.normalize_user_phones(payload, partial=True)
     if phone_error:
         raise HTTPException(status_code=400, detail=phone_error)

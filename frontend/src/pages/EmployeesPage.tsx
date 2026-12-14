@@ -15,6 +15,7 @@ import type { Employee, ModuleId, Notice, SignupForm } from "../types";
 type Props = {
   setNotice: Dispatch<SetStateAction<Notice | null>>;
   canWriteEmployees: boolean;
+  isSuperAdmin?: boolean;
 };
 
 function getInitials(name?: string) {
@@ -243,7 +244,7 @@ function DoctorNameField({ id, value, doctors, onChange }: { id: string; value: 
   );
 }
 
-export default function EmployeesPage({ setNotice, canWriteEmployees }: Props) {
+export default function EmployeesPage({ setNotice, canWriteEmployees, isSuperAdmin = false }: Props) {
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [stats, setStats] = useState({ total: 0, active: 0, inactive: 0 });
   const [query, setQuery] = useState("");
@@ -530,6 +531,30 @@ export default function EmployeesPage({ setNotice, canWriteEmployees }: Props) {
                             onChange={(modules) => setEditForm((p) => ({ ...p, module_access: modules }))}
                           />
                         )}
+                        {isSuperAdmin && (editForm.user_type || "normal") === "normal" && (
+                          <div className="span-3" style={{ padding: "12px 14px", background: "#f0fdfa", border: "1px solid #99f6e4", borderRadius: "8px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px", flexWrap: "wrap" }}>
+                            <div>
+                              <div style={{ fontSize: "13px", fontWeight: 700, color: "#0f766e" }}>Bill Editing Access (Super Admin Grant)</div>
+                              <div style={{ fontSize: "12px", color: "#475569" }}>Allows this user to edit Lab, Service, Pharmacy OP &amp; IP bills. Not available for regular Admin accounts.</div>
+                            </div>
+                            <label style={{ display: "inline-flex", flexDirection: "row", alignItems: "center", gap: "8px", fontSize: "13px", fontWeight: 700, color: "#0f172a", cursor: "pointer", whiteSpace: "nowrap" }}>
+                              <Checkbox
+                                checked={(editForm.module_access || []).includes("bill-edit")}
+                                onChange={() => {
+                                  setEditForm((p) => {
+                                    const cur = p.module_access || [];
+                                    const has = cur.includes("bill-edit");
+                                    return {
+                                      ...p,
+                                      module_access: has ? cur.filter((m) => m !== "bill-edit") : [...cur, "bill-edit"],
+                                    };
+                                  });
+                                }}
+                              />
+                              Allow Edit Bills
+                            </label>
+                          </div>
+                        )}
                         <Label className="span-3">Address<Textarea rows={2} value={editForm.address || ""} onChange={(e) => setEditForm((p) => ({ ...p, address: e.target.value }))} /></Label>
                         <Label className="span-3">
                           Emergency Contact
@@ -608,6 +633,30 @@ export default function EmployeesPage({ setNotice, canWriteEmployees }: Props) {
                   selectedModules={form.module_access}
                   onChange={(modules) => setForm((p) => ({ ...p, module_access: modules }))}
                 />
+              )}
+              {isSuperAdmin && form.user_type === "normal" && (
+                <div className="span-3" style={{ padding: "12px 14px", background: "#f0fdfa", border: "1px solid #99f6e4", borderRadius: "8px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px", flexWrap: "wrap" }}>
+                  <div>
+                    <div style={{ fontSize: "13px", fontWeight: 700, color: "#0f766e" }}>Bill Editing Access (Super Admin Grant)</div>
+                    <div style={{ fontSize: "12px", color: "#475569" }}>Allows this user to edit Lab, Service, Pharmacy OP &amp; IP bills. Not available for regular Admin accounts.</div>
+                  </div>
+                  <label style={{ display: "inline-flex", flexDirection: "row", alignItems: "center", gap: "8px", fontSize: "13px", fontWeight: 700, color: "#0f172a", cursor: "pointer", whiteSpace: "nowrap" }}>
+                    <Checkbox
+                      checked={(form.module_access || []).includes("bill-edit")}
+                      onChange={() => {
+                        setForm((p) => {
+                          const cur = p.module_access || [];
+                          const has = cur.includes("bill-edit");
+                          return {
+                            ...p,
+                            module_access: has ? cur.filter((m) => m !== "bill-edit") : [...cur, "bill-edit"],
+                          };
+                        });
+                      }}
+                    />
+                    Allow Edit Bills
+                  </label>
+                </div>
               )}
               <Label className="span-3">Address<Textarea rows={2} value={form.address} onChange={(e) => setForm((p) => ({ ...p, address: e.target.value }))} /></Label>
               <Label className="span-3">

@@ -144,6 +144,14 @@ def create_pre_booking(
     department_val = str(payload.get("department") or "").strip() or None
     doctor_name_val = str(payload.get("doctor_name") or "").strip() or None
     reason_val = str(payload.get("reason") or "").strip() or None
+    existing_patient_id = str(payload.get("patient_id") or "").strip() or None
+
+    if existing_patient_id:
+        import legacy_queries as lq
+        existing_p = lq.get_patient(db, existing_patient_id, hospital_id=hospital_id)
+        if not existing_p:
+            raise HTTPException(status_code=400, detail={"error": f"Existing patient UHID '{existing_patient_id}' not found."})
+        existing_patient_id = existing_p["patient_id"]
 
     if doctor_name_val:
         import legacy_queries as lq
@@ -158,6 +166,7 @@ def create_pre_booking(
 
     new_pb = PreBooking(
         hospital_id=hospital_id,
+        patient_id=existing_patient_id,
         patient_name=patient_name,
         phone=digits,
         phone_country_code=validated_code,

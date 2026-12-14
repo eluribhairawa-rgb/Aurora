@@ -203,6 +203,11 @@ function ExecutiveDashboard({
     }
   }, []);
   const todayIso = toIsoDate(new Date());
+  const [liveNow, setLiveNow] = useState(() => new Date());
+  useEffect(() => {
+    const id = window.setInterval(() => setLiveNow(new Date()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
   const [profileOpen, setProfileOpen] = useState(false);
   const [todayPatientsOpen, setTodayPatientsOpen] = useState(false);
   const [visitModalTab, setVisitModalTab] = useState<"all" | "new" | "revisits" | "followups">("all");
@@ -886,12 +891,10 @@ function ExecutiveDashboard({
               title="Refresh dashboard data"
             >
               <span className={`hosp-live-dot ${refreshing ? "is-refreshing" : ""}`} aria-hidden="true" />
-              <span className="hosp-live-telemetry-text">
+              <span className="hosp-live-telemetry-text" title={lastRefreshedAt ? `Last Refresh: ${lastRefreshedAt.toLocaleString("en-IN", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" })}` : "Click to refresh dashboard"}>
                 {refreshing
                   ? "Refreshing..."
-                  : lastRefreshedAt
-                  ? `Last Refresh: ${lastRefreshedAt.toLocaleString("en-IN", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" })}`
-                  : "Live Telemetry: Click to Refresh"}
+                  : `Live: ${liveNow.toLocaleString("en-IN", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" })}`}
               </span>
             </button>
           )}

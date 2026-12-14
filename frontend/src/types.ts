@@ -1,5 +1,6 @@
 export type UserType = "admin" | "normal" | "super_admin";
 export type ModuleId =
+  | "bill-edit"
   | "dashboard"
   | "patient-registration"
   | "patients"
