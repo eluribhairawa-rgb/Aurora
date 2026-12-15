@@ -490,9 +490,9 @@ export default function PatientsPage({
                       </Button>
                       {canDelete && (
                         <Button
-                          variant="secondary"
+                          variant="destructive"
                           size="sm"
-                          style={{ color: "#dc2626", borderColor: "#fecaca", background: "#fef2f2", fontWeight: 600 }}
+                          style={{ background: "#dc2626", borderColor: "#b91c1c", color: "#ffffff", fontWeight: 600 }}
                           onClick={(e) => {
                             e.stopPropagation();
                             setDeleteTarget({

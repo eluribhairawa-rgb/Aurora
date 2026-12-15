@@ -660,6 +660,7 @@ export default function DoctorPrescriptionPage({ setNotice, onOpenPatient, onNav
 
   // Saved & Older prescriptions for the selected patient (displayed at bottom instead of autofilling)
   const [previousPrescriptions, setPreviousPrescriptions] = useState<any[]>([]);
+  const [patientVisitCount, setPatientVisitCount] = useState<number | null>(null);
   const [loadingPreviousPrescriptions, setLoadingPreviousPrescriptions] = useState(false);
   const [previewOlderRx, setPreviewOlderRx] = useState<any | null>(null);
   const [printingOlderRx, setPrintingOlderRx] = useState<any | null>(null);
@@ -1200,6 +1201,36 @@ export default function DoctorPrescriptionPage({ setNotice, onOpenPatient, onNav
       clearTimeout(timer);
     };
   }, [patientUhid, activeQueueItem?.appointmentId]);
+
+  // Count total non-review visits for the selected patient so #Visit displays the visit count (excluding review visits).
+  useEffect(() => {
+    const uhid = (patientUhid || "").trim();
+    if (!uhid) {
+      setPatientVisitCount(null);
+      return;
+    }
+    let stale = false;
+    apiFetch<{ appointments?: any[] }>(`/api/appointments?patient_id=${encodeURIComponent(uhid)}`)
+      .then((res) => {
+        if (stale) return;
+        const appts = Array.isArray(res?.appointments) ? res.appointments : [];
+        const nonReview = appts.filter((a) => {
+          const st = String(a?.status || "").trim().toLowerCase();
+          if (st === "cancelled") return false;
+          const feeKind = String(a?.fee_kind || "").trim().toLowerCase();
+          const apptKind = String(a?.appointment_kind || "").trim().toLowerCase();
+          const notes = String(a?.notes || "").toLowerCase();
+          return feeKind !== "review" && apptKind !== "follow_up" && !notes.includes("review");
+        });
+        setPatientVisitCount(nonReview.length);
+      })
+      .catch(() => {
+        if (!stale) setPatientVisitCount(null);
+      });
+    return () => {
+      stale = true;
+    };
+  }, [patientUhid]);
 
   // Fetch saved & older prescriptions for patient (displayed in bottom section instead of autofilling the active form)
   const fetchPatientPreviousPrescriptions = async (uhid: string) => {
@@ -3590,6 +3621,7 @@ export default function DoctorPrescriptionPage({ setNotice, onOpenPatient, onNav
             phone: patientPhone || undefined,
             dateTimeText: `${selectedDate} • ${formatTimeIST(new Date().toISOString())}`,
             patientUhid,
+            visitNo: patientVisitCount != null ? patientVisitCount : undefined,
             tokenText: appointmentToken ? `#Token ${appointmentToken}` : "OPD Walk-in",
             ageGenderText: `${patientAge ? `${patientAge} Years` : "-"} / ${patientGender || "-"}`,
             doctorName,
@@ -3857,6 +3889,7 @@ export default function DoctorPrescriptionPage({ setNotice, onOpenPatient, onNav
               ? `${new Date(printingOlderRx.created_at).toISOString().slice(0, 10)} • ${formatTimeIST(printingOlderRx.created_at)}`
               : `${selectedDate}`,
             patientUhid: printingOlderRx.patient_id || patientUhid,
+            visitNo: patientVisitCount != null ? patientVisitCount : undefined,
             tokenText: printingOlderRx.token_no ? `#Token ${printingOlderRx.token_no}` : "OPD Visit",
             ageGenderText: `${patientAge ? `${patientAge} Years` : "-"} / ${patientGender || "-"}`,
             doctorName: printingOlderRx.doctor_name || doctorName,
@@ -3939,6 +3972,7 @@ export default function DoctorPrescriptionPage({ setNotice, onOpenPatient, onNav
                   ? `${new Date(previewOlderRx.created_at).toISOString().slice(0, 10)} • ${formatTimeIST(previewOlderRx.created_at)}`
                   : `${selectedDate}`,
                 patientUhid: previewOlderRx.patient_id || patientUhid,
+                visitNo: patientVisitCount != null ? patientVisitCount : undefined,
                 tokenText: previewOlderRx.token_no ? `#Token ${previewOlderRx.token_no}` : "OPD Visit",
                 ageGenderText: `${patientAge ? `${patientAge} Years` : "-"} / ${patientGender || "-"}`,
                 doctorName: previewOlderRx.doctor_name || doctorName,
