@@ -664,9 +664,9 @@ function ExecutiveDashboard({
 
   useEffect(() => {
     setRevenueDrill(null);
-    if (revenuePopup !== "today" && revenuePopup !== "monthly") { setRevenueBreakdownData(null); return; }
+    if (!revenuePopup) { setRevenueBreakdownData(null); return; }
     let stale = false;
-    const period = revenuePopup === "today" ? "today" : "month";
+    const period = revenuePopup === "monthly" ? "month" : "today";
     apiFetch<RevenueBreakdown>(`/api/dashboard/revenue-breakdown?date=${encodeURIComponent(dashboardDate)}&period=${period}`)
       .then((data) => { if (!stale) setRevenueBreakdownData(data); })
       .catch((error) => reportError(setNotice, error as { message?: string; status?: number }, "Unable to load the revenue breakdown."));
@@ -716,6 +716,24 @@ function ExecutiveDashboard({
       setPaymentModeDrillLoading(false);
     }
   };
+
+  const revenuePopupRevisions = useMemo(() => {
+    const all = revenueBreakdownData?.revisions || [];
+    if (revenuePopup === "pharmacy") {
+      return all.filter((r) => {
+        const cat = String(r.category || "").toLowerCase();
+        return cat === "pharmacy" || String(r.invoice_no || "").toUpperCase().startsWith("INV-PHM-");
+      });
+    }
+    if (revenuePopup === "lab") {
+      return all.filter((r) => {
+        const cat = String(r.category || "").toLowerCase();
+        const inv = String(r.invoice_no || "").toUpperCase();
+        return cat === "lab" || inv.startsWith("INV-LAB-") || inv.startsWith("INV-RAD-") || inv.startsWith("INV-DIAG-");
+      });
+    }
+    return all;
+  }, [revenueBreakdownData, revenuePopup]);
 
   const revenuePopupRows = useMemo((): { module: string; amount: number; key?: string }[] => {
     if (revenuePopup === "lab") {
@@ -1311,10 +1329,10 @@ function ExecutiveDashboard({
                 <strong>{formatCurrency(row.amount)}</strong>
               </button>
             ))}
-            {(revenueBreakdownData?.revisions?.length || 0) > 0 && (
+            {revenuePopupRevisions.length > 0 && (
               <div style={{ marginTop: "14px", borderTop: "1px solid #e2e8f0", paddingTop: "10px" }}>
                 <div style={{ fontSize: "12px", fontWeight: 700, color: "#92400e", marginBottom: "6px" }}>
-                  Replaced Services / Edited Bills ({revenueBreakdownData!.revisions!.length})
+                  Replaced Services / Edited Bills ({revenuePopupRevisions.length})
                 </div>
                 <div style={{ maxHeight: 200, overflowY: "auto" }}>
                   <table className="hosp-revenue-drill-table">
@@ -1330,7 +1348,7 @@ function ExecutiveDashboard({
                       </tr>
                     </thead>
                     <tbody>
-                      {revenueBreakdownData!.revisions!.map((r, i) => (
+                      {revenuePopupRevisions.map((r, i) => (
                         <tr key={`${r.invoice_no}-${r.id ?? i}`}>
                           <td style={{ whiteSpace: "nowrap" }}>{r.at ? new Date(r.at.replace(" ", "T")).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "-"}</td>
                           <td style={{ whiteSpace: "nowrap" }}>{r.patient_name}<div style={{ fontSize: "11px", color: "#64748b" }}>{r.patient_id || "-"}</div></td>

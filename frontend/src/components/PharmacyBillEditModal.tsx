@@ -244,6 +244,13 @@ export default function PharmacyBillEditModal({ invoiceId, onClose, onSaved, set
                 </tr>
               </thead>
               <tbody>
+                {items.length === 0 && (
+                  <tr>
+                    <td colSpan={6} style={{ padding: "12px 6px", textAlign: "center", color: "#64748b", fontSize: "12.5px" }}>
+                      No medicines in list. Click <strong>+ Add medicine</strong> below to add a replacement.
+                    </td>
+                  </tr>
+                )}
                 {items.map((it, i) => {
                   const rowAmt = round2((Number(it.quantity) || 0) * (Number(it.unit_price) || 0));
                   const q = it.medicine_name.trim().toLowerCase();
@@ -351,7 +358,7 @@ export default function PharmacyBillEditModal({ invoiceId, onClose, onSaved, set
                       <td style={{ padding: "6px" }}>
                         <button
                           type="button"
-                          disabled={items.length === 1}
+                          title="Remove medicine"
                           onClick={() => setItems((prev) => prev.filter((x) => x.key !== it.key))}
                           style={{ padding: "4px 8px", borderRadius: "6px", border: "1px solid #cbd5e1", background: "#fff", cursor: "pointer" }}
                         >

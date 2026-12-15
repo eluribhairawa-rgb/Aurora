@@ -699,6 +699,13 @@ export default function LabBillingPage({ setNotice, onNavigate, canWrite, canEdi
                 <tr><th style={{ width: "36px" }}>#</th><th>{isServices ? "Service name" : "Test name"}</th><th style={{ width: "150px" }}>Amount (₹)</th><th style={{ width: "44px" }} /></tr>
               </thead>
               <tbody>
+                {editTests.length === 0 && (
+                  <tr>
+                    <td colSpan={4} style={{ padding: "12px 6px", textAlign: "center", color: "#64748b", fontSize: "12.5px" }}>
+                      {isServices ? "No services in list. Click + Add service below to add a replacement." : "No tests in list. Click + Add test below to add a replacement."}
+                    </td>
+                  </tr>
+                )}
                 {editTests.map((t, i) => (
                   <tr key={t.key}>
                     <td>{i + 1}</td>
@@ -729,7 +736,6 @@ export default function LabBillingPage({ setNotice, onNavigate, canWrite, canEdi
                       <button
                         type="button"
                         className="billing-btn-table-outline"
-                        disabled={editTests.length === 1}
                         onClick={() => setEditTests((prev) => prev.filter((x) => x.key !== t.key))}
                         aria-label={isServices ? "Remove service" : "Remove test"}
                       >
