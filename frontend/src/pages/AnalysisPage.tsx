@@ -441,6 +441,16 @@ export default function AnalysisPage({ setNotice, onNavigate, hospitalSummary, d
       {/* KPI Highlight Strip */}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "16px", marginBottom: "24px" }}>
         <KpiTile
+          label={`New Visits (${range.short})`}
+          badgeText="New UHID"
+          badgeBg="#dcfce7"
+          badgeColor="#166534"
+          value={summary?.registrations.total ?? 0}
+          footnote="Newly generated patient IDs · click for list"
+          footnoteColor="#15803d"
+          onClick={() => void showRecords("registrations", `${range.from}|${range.to}`)}
+        />
+        <KpiTile
           label={`Gross Revenue (${range.short})`}
           badgeText={range.short}
           badgeBg="#ccfbf1"
@@ -502,7 +512,25 @@ export default function AnalysisPage({ setNotice, onNavigate, hospitalSummary, d
       {activeTab === "operational" && (
         <div className="resp-grid-2">
           <Card className="panel">
-            <CardHeader><CardTitle>Patient Registrations — {range.label} ({summary?.registrations.total ?? 0})</CardTitle></CardHeader>
+            <CardHeader style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+              <CardTitle>New Visits — {range.label} ({summary?.registrations.total ?? 0})</CardTitle>
+              <button
+                type="button"
+                onClick={() => void showRecords("registrations", `${range.from}|${range.to}`)}
+                style={{
+                  padding: "4px 10px",
+                  borderRadius: "6px",
+                  border: "1px solid #cbd5e1",
+                  background: "#ffffff",
+                  color: "#1B3B5A",
+                  fontSize: "12px",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                View list →
+              </button>
+            </CardHeader>
             <CardContent>
               {trendBars.some((b) => b.value > 0) ? (
                 <BarChart
@@ -511,7 +539,7 @@ export default function AnalysisPage({ setNotice, onNavigate, hospitalSummary, d
                   onSelect={(i) => { const b = summary?.registrations.trend[i]; if (b) void showRecords("registrations", `${b.from}|${b.to}`); }}
                 />
               ) : (
-                <EmptyNote>No patient registrations recorded in this period.</EmptyNote>
+                <EmptyNote>No new visits recorded in this period.</EmptyNote>
               )}
             </CardContent>
           </Card>

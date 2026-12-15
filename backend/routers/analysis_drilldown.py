@@ -205,7 +205,12 @@ def analysis_drilldown(kind: str, key: str = "", date_from: str | None = None, d
             b_from, b_to = _range(b_from or start, b_to or b_from or end)
             rows = _fetch(cursor, f"""SELECT p.patient_id, {_name()}, p.age, p.gender, p.phone, p.created_at FROM patients p
                                       WHERE p.hospital_id = ? AND DATE(p.created_at) BETWEEN ? AND ? ORDER BY p.created_at DESC LIMIT {LIMIT}""", (hospital_id, b_from, b_to))
-            return _result(f"Patients registered {_label(b_from, b_to)}", ["UHID", "Patient", "Age", "Gender", "Phone", "Registered"], rows)
+            return _result(
+                f"New Visits — {_label(b_from, b_to)}",
+                ["UHID", "Patient", "Age", "Gender", "Phone", "Registered"],
+                rows,
+                note="Patients whose UHID was newly generated in this period.",
+            )
 
         if kind == "gender":
             value = key.strip().lower()

@@ -458,7 +458,7 @@ export default function DoctorPrescriptionPage({ setNotice, onOpenPatient, onNav
   const [patientUhid, setPatientUhid] = useState("");
   const [patientName, setPatientName] = useState("");
   const [patientAge, setPatientAge] = useState("");
-  const [patientGender, setPatientGender] = useState("Male");
+  const [patientGender, setPatientGender] = useState("");
   const [patientPhone, setPatientPhone] = useState("");
   const [patientPhoneCode, setPatientPhoneCode] = useState("+91");
   // Patient details filled from the queue / registered-patient list are locked: they come from the patient's record.
@@ -1420,7 +1420,7 @@ export default function DoctorPrescriptionPage({ setNotice, onOpenPatient, onNav
     setPatientUhid("");
     setPatientName("");
     setPatientAge("");
-    setPatientGender("Male");
+    setPatientGender("");
     setPatientPhone("");
     setPatientPhoneCode("+91");
     setAppointmentId(null);
@@ -1841,7 +1841,7 @@ export default function DoctorPrescriptionPage({ setNotice, onOpenPatient, onNav
     setPatientUhid(uhid);
     setPatientName(fullName);
     setPatientAge(p.age ? String(p.age) : "");
-    setPatientGender(p.gender || "Male");
+    setPatientGender(p.gender || "");
     setPatientPhone(p.phone || "");
     setPatientPhoneCode(cleanCountryCode(p.phone_country_code));
     setVisitType(p.latest_visit_type || "OP Consultation");
@@ -2817,7 +2817,7 @@ export default function DoctorPrescriptionPage({ setNotice, onOpenPatient, onNav
                       setPatientLocked(false);
                       setPatientName("");
                       setPatientAge("");
-                      setPatientGender("Male");
+                      setPatientGender("");
                       setPatientPhone("");
                       setActiveQueueItem(null);
                       setAppointmentId(null);
@@ -2919,6 +2919,7 @@ export default function DoctorPrescriptionPage({ setNotice, onOpenPatient, onNav
                     onChange={(e) => setPatientGender(e.target.value)}
                     disabled={patientLocked}
                   >
+                    <option value="">—</option>
                     <option value="Male">Male</option>
                     <option value="Female">Female</option>
                     <option value="Other">Other</option>
@@ -3586,10 +3587,11 @@ export default function DoctorPrescriptionPage({ setNotice, onOpenPatient, onNav
           {/* The A4 Prescription Document */}
           {renderPrescriptionSheet({
             patientName,
+            phone: patientPhone || undefined,
             dateTimeText: `${selectedDate} • ${formatTimeIST(new Date().toISOString())}`,
             patientUhid,
             tokenText: appointmentToken ? `#Token ${appointmentToken}` : "OPD Walk-in",
-            ageGenderText: `${patientAge ? `${patientAge} Years` : "—"} / ${patientGender}`,
+            ageGenderText: `${patientAge ? `${patientAge} Years` : "-"} / ${patientGender || "-"}`,
             doctorName,
             department,
             diagnosis,
@@ -3850,12 +3852,13 @@ export default function DoctorPrescriptionPage({ setNotice, onOpenPatient, onNav
         <div className="doctor-rx-older-print-host">
           {renderPrescriptionSheet({
             patientName: printingOlderRx.patient_name || patientName,
+            phone: printingOlderRx.phone || patientPhone || undefined,
             dateTimeText: printingOlderRx.created_at
               ? `${new Date(printingOlderRx.created_at).toISOString().slice(0, 10)} • ${formatTimeIST(printingOlderRx.created_at)}`
               : `${selectedDate}`,
             patientUhid: printingOlderRx.patient_id || patientUhid,
             tokenText: printingOlderRx.token_no ? `#Token ${printingOlderRx.token_no}` : "OPD Visit",
-            ageGenderText: `${patientAge ? `${patientAge} Years` : "—"} / ${patientGender}`,
+            ageGenderText: `${patientAge ? `${patientAge} Years` : "-"} / ${patientGender || "-"}`,
             doctorName: printingOlderRx.doctor_name || doctorName,
             department: printingOlderRx.department || department,
             diagnosis: printingOlderRx.diagnosis || "Under Evaluation",
@@ -3931,12 +3934,13 @@ export default function DoctorPrescriptionPage({ setNotice, onOpenPatient, onNav
             <div style={{ padding: "18px", overflowY: "auto" }}>
               {renderPrescriptionSheet({
                 patientName: previewOlderRx.patient_name || patientName,
+                phone: previewOlderRx.phone || patientPhone || undefined,
                 dateTimeText: previewOlderRx.created_at
                   ? `${new Date(previewOlderRx.created_at).toISOString().slice(0, 10)} • ${formatTimeIST(previewOlderRx.created_at)}`
                   : `${selectedDate}`,
                 patientUhid: previewOlderRx.patient_id || patientUhid,
                 tokenText: previewOlderRx.token_no ? `#Token ${previewOlderRx.token_no}` : "OPD Visit",
-                ageGenderText: `${patientAge ? `${patientAge} Years` : "—"} / ${patientGender}`,
+                ageGenderText: `${patientAge ? `${patientAge} Years` : "-"} / ${patientGender || "-"}`,
                 doctorName: previewOlderRx.doctor_name || doctorName,
                 department: previewOlderRx.department || department,
                 diagnosis: previewOlderRx.diagnosis || "Under Evaluation",
