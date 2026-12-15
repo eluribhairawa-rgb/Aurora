@@ -539,6 +539,7 @@ export default function OpQueuePage({ setNotice, onOpenPatient, onNavigate, scop
             ? `${new Date(rx.created_at).toISOString().slice(0, 10)} • ${formatTimeIST(rx.created_at)}`
             : "",
           patientUhid: rx.patient_id || uhid,
+          phone: rx.phone || patient.phone || undefined,
           tokenText: rx.token_no ? `#Token ${rx.token_no}` : patient.token || "OPD Visit",
           ageGenderText: patient.ageGender || "—",
           doctorName: rx.doctor_name || patient.doctor || "",
@@ -869,17 +870,16 @@ export default function OpQueuePage({ setNotice, onOpenPatient, onNavigate, scop
         <table className="opq-table">
           <thead>
             <tr>
-              <th style={{ width: "9%" }}>Token</th>
-              <th style={{ width: "15%" }}>Patient Name</th>
-              <th style={{ width: "16%" }}>UHID</th>
-              <th style={{ width: "12%" }}>Age / Gender</th>
-              <th style={{ width: "16%" }}>Doctor</th>
-              <th style={{ width: "13%" }}>Appointment Time</th>
+              <th style={{ width: "18%" }}>Patient Name</th>
+              <th style={{ width: "17%" }}>UHID</th>
+              <th style={{ width: "13%" }}>Age / Gender</th>
+              <th style={{ width: "17%" }}>Doctor</th>
+              <th style={{ width: "14%" }}>Appointment Time</th>
               <th style={{ width: "6%", textAlign: "center" }} title="Information">
                 <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 20, height: 20, borderRadius: "50%", border: "1.5px solid #64748b", fontSize: 12, fontWeight: 700, color: "#475569", lineHeight: 1 }}>i</span>
               </th>
-              <th style={{ width: "11%" }}>Status</th>
-              <th style={{ width: "8%", textAlign: "center" }}>Actions</th>
+              <th style={{ width: "10%" }}>Status</th>
+              <th style={{ width: "5%", textAlign: "center" }}>Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -891,11 +891,6 @@ export default function OpQueuePage({ setNotice, onOpenPatient, onNavigate, scop
 
               return (
                 <tr key={patient.id} className={isCalling ? "opq-row-calling" : ""}>
-                  {/* Token */}
-                  <td>
-                    <span className="opq-token-badge">{patient.token}</span>
-                  </td>
-
                   {/* Patient Name */}
                   <td>
                     <span
@@ -1165,7 +1160,7 @@ export default function OpQueuePage({ setNotice, onOpenPatient, onNavigate, scop
 
             {filteredQueue.length === 0 && (
               <tr>
-                <td colSpan={9} className="opq-empty-cell">
+                <td colSpan={8} className="opq-empty-cell">
                   No patients matching the selected filters. Click &quot;Clear&quot; to restore all queue items.
                 </td>
               </tr>

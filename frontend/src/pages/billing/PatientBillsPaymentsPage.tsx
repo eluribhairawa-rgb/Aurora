@@ -20,12 +20,23 @@ type Props = {
 const fmt = (n: number) =>
   Number(n || 0).toLocaleString("en-IN", inrDigits(n));
 
+const formatVisitDateLabel = (isoDate: string) => {
+  if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return isoDate || "Unknown date";
+  const d = new Date(`${isoDate}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return isoDate;
+  return d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+};
+
+const getBillDateKey = (b: any) => String(b?.date || "").slice(0, 10);
+
 export default function PatientBillsPaymentsPage({ setNotice, onNavigate, selectedPatient, onSelectPatient }: Props) {
   const [patientSearch, setPatientSearch] = useState("");
   const [targetDate, setTargetDate] = useState(() => new Date().toISOString().split("T")[0]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<"all" | "paid" | "unpaid">("all");
+  const [selectedVisitDate, setSelectedVisitDate] = useState<string>("");
+  const [showAllPayments, setShowAllPayments] = useState(false);
 
   const [patientData, setPatientData] = useState<any>(null);
   const [selectedBills, setSelectedBills] = useState<Record<number, boolean>>({});
@@ -112,8 +123,23 @@ export default function PatientBillsPaymentsPage({ setNotice, onNavigate, select
         setPatientData({ ...res, receipts });
         localStorage.removeItem("selected_billing_patient");
 
-        // Automatically select unpaid bills for payment, and all bills for printing
-        const unpaid = (res.bills || []).filter((b: any) => Number(b.due_amount ?? b.balance ?? 0) > 0);
+        // Group bills by visit date and default to the most recent visit date.
+        const loadedBills: any[] = res.bills || [];
+        const uniqueDates = Array.from(
+          new Set(loadedBills.map(getBillDateKey).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)))
+        ).sort((a, b) => b.localeCompare(a));
+        const defaultDate = uniqueDates[0] || "ALL";
+        setSelectedVisitDate(defaultDate);
+        if (defaultDate !== "ALL") setTargetDate(defaultDate);
+        setShowAllPayments(false);
+        setActiveTab("all");
+
+        const dateBills = defaultDate !== "ALL"
+          ? loadedBills.filter((b: any) => getBillDateKey(b) === defaultDate)
+          : loadedBills;
+
+        // Automatically select unpaid bills for payment, and all bills in the selected date for printing
+        const unpaid = dateBills.filter((b: any) => Number(b.due_amount ?? b.balance ?? 0) > 0);
         const sel: Record<number, boolean> = {};
         unpaid.forEach((b: any) => {
           const bId = Number(b.id ?? b.invoice_id);
@@ -122,7 +148,7 @@ export default function PatientBillsPaymentsPage({ setNotice, onNavigate, select
         setSelectedBills(sel);
 
         const printSel: Record<number, boolean> = {};
-        (res.bills || []).forEach((b: any) => {
+        dateBills.forEach((b: any) => {
           const bId = Number(b.id ?? b.invoice_id);
           printSel[bId] = true;
         });
@@ -132,6 +158,10 @@ export default function PatientBillsPaymentsPage({ setNotice, onNavigate, select
         setAmountReceived(String(totalDue));
         if (unpaid.length > 0) {
           setExpandedBillId(Number(unpaid[0].id ?? unpaid[0].invoice_id));
+        } else if (dateBills.length > 0) {
+          setExpandedBillId(Number(dateBills[0].id ?? dateBills[0].invoice_id));
+        } else {
+          setExpandedBillId(null);
         }
       } else {
         setError(`No billing records found for "${searchKey}".`);
@@ -167,14 +197,63 @@ export default function PatientBillsPaymentsPage({ setNotice, onNavigate, select
     fetchPatientBills(patientSearch);
   };
 
-  const allBills = patientData?.bills || [];
-  const unpaidBills = allBills.filter((b: any) => Number(b.due_amount ?? b.balance ?? 0) > 0);
-  const paidBills = allBills.filter((b: any) => Number(b.due_amount ?? b.balance ?? 0) <= 0);
+  const allBills: any[] = patientData?.bills || [];
+  const visitDateCounts: Record<string, number> = {};
+  allBills.forEach((b: any) => {
+    const dk = getBillDateKey(b);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(dk)) {
+      visitDateCounts[dk] = (visitDateCounts[dk] || 0) + 1;
+    }
+  });
+  const visitDates = Object.keys(visitDateCounts).sort((a, b) => b.localeCompare(a));
+  const activeVisitDate = selectedVisitDate
+    ? selectedVisitDate
+    : (visitDates[0] || "ALL");
+
+  const scopedBills = activeVisitDate !== "ALL"
+    ? allBills.filter((b: any) => getBillDateKey(b) === activeVisitDate)
+    : allBills;
+
+  const handleSelectVisitDate = (nextDate: string) => {
+    setSelectedVisitDate(nextDate);
+    if (nextDate && nextDate !== "ALL") {
+      setTargetDate(nextDate);
+    }
+    setShowAllPayments(false);
+    const nextBills = nextDate !== "ALL"
+      ? allBills.filter((b: any) => getBillDateKey(b) === nextDate)
+      : allBills;
+    const nextUnpaid = nextBills.filter((b: any) => Number(b.due_amount ?? b.balance ?? 0) > 0);
+    const nextSel: Record<number, boolean> = {};
+    nextUnpaid.forEach((b: any) => {
+      nextSel[Number(b.id ?? b.invoice_id)] = true;
+    });
+    setSelectedBills(nextSel);
+
+    const nextPrintSel: Record<number, boolean> = {};
+    nextBills.forEach((b: any) => {
+      nextPrintSel[Number(b.id ?? b.invoice_id)] = true;
+    });
+    setPrintSelectedBills(nextPrintSel);
+
+    const totalDue = nextUnpaid.reduce((sum: number, b: any) => sum + Number(b.due_amount ?? b.balance ?? 0), 0);
+    setAmountReceived(String(totalDue));
+    if (nextUnpaid.length > 0) {
+      setExpandedBillId(Number(nextUnpaid[0].id ?? nextUnpaid[0].invoice_id));
+    } else if (nextBills.length > 0) {
+      setExpandedBillId(Number(nextBills[0].id ?? nextBills[0].invoice_id));
+    } else {
+      setExpandedBillId(null);
+    }
+  };
+
+  const unpaidBills = scopedBills.filter((b: any) => Number(b.due_amount ?? b.balance ?? 0) > 0);
+  const paidBills = scopedBills.filter((b: any) => Number(b.due_amount ?? b.balance ?? 0) <= 0);
 
   const displayedBills =
-    activeTab === "unpaid" ? unpaidBills : activeTab === "paid" ? paidBills : allBills;
+    activeTab === "unpaid" ? unpaidBills : activeTab === "paid" ? paidBills : scopedBills;
 
-  const selectedPrintCount = allBills.filter((b: any) => printSelectedBills[Number(b.id ?? b.invoice_id)]).length;
+  const selectedPrintCount = scopedBills.filter((b: any) => printSelectedBills[Number(b.id ?? b.invoice_id)]).length;
 
   const togglePrintBill = (id: number) => {
     setPrintSelectedBills((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -340,9 +419,8 @@ export default function PatientBillsPaymentsPage({ setNotice, onNavigate, select
   /** Print selected visit bills (default all) in a single clean invoice without invoice numbers. */
   const handlePrintAllBills = () => {
     const p = patientData?.patient;
-    const allVisitBills: any[] = patientData?.bills || [];
-    const bills: any[] = allVisitBills.filter((b: any) => printSelectedBills[Number(b.id ?? b.invoice_id)]);
-    if (!p || allVisitBills.length === 0) return;
+    const bills: any[] = scopedBills.filter((b: any) => printSelectedBills[Number(b.id ?? b.invoice_id)]);
+    if (!p || scopedBills.length === 0) return;
     if (bills.length === 0) {
       setNotice({ type: "warning", message: "Select at least one bill to print." });
       return;
@@ -408,8 +486,26 @@ export default function PatientBillsPaymentsPage({ setNotice, onNavigate, select
     }
 
     const selectedBillIdSet = new Set(bills.map((b: any) => Number(b.id ?? b.invoice_id)));
+    const selectedBillNoSet = new Set(
+      bills.map((b: any) => String(b.invoice_no || "").trim()).filter(Boolean)
+    );
     const allPayments: any[] = patientData?.recent_payments || patientData?.receipts || [];
-    const payments: any[] = allPayments.filter((r) => r.invoice_id == null || selectedBillIdSet.has(Number(r.invoice_id)));
+    const payments: any[] = allPayments.filter((r) => {
+      if (r.invoice_id != null) {
+        return selectedBillIdSet.has(Number(r.invoice_id));
+      }
+      const svcText = String(r.service || r.receipt_type || "");
+      const invMatch = svcText.match(/\(([^)]+)\)/);
+      const rcpInvNo = invMatch ? invMatch[1].trim() : "";
+      if (rcpInvNo && selectedBillNoSet.size > 0) {
+        return selectedBillNoSet.has(rcpInvNo);
+      }
+      if (activeVisitDate !== "ALL") {
+        const payDate = String(r.created_at || r.date_time || "").slice(0, 10);
+        return payDate === activeVisitDate;
+      }
+      return true;
+    });
     const modesText = payments.length
       ? Array.from(new Set(payments.map((r) => formatMode(r.mode || r.payment_mode)))).join(", ")
       : "Cash";
@@ -520,7 +616,7 @@ export default function PatientBillsPaymentsPage({ setNotice, onNavigate, select
             </div>
             <div class="inv-meta-cell">
               <div class="inv-meta-label">Visit date</div>
-              <div class="inv-meta-val">${esc(p.visit_date || targetDate || "—")}</div>
+              <div class="inv-meta-val">${esc(activeVisitDate !== "ALL" ? formatVisitDateLabel(activeVisitDate) : (p.visit_date || targetDate || "—"))}</div>
             </div>
             <div class="inv-meta-cell">
               <div class="inv-meta-label">Referred by</div>
@@ -824,26 +920,60 @@ export default function PatientBillsPaymentsPage({ setNotice, onNavigate, select
         {/* Left Column: Bills for this visit & Expanded Bill Details */}
         <div className="billing-left-col">
           <div className="billing-card">
-            <div className="billing-card-header" style={{ paddingBottom: 0, display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" }}>
+            <div className="billing-card-header" style={{ paddingBottom: 0, display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
               <h2 className="billing-card-title">Bills for this visit</h2>
-              {patientData?.bills?.length > 0 && (
-                <button
-                  type="button"
-                  className="billing-btn-table-outline"
-                  disabled={selectedPrintCount === 0}
-                  onClick={handlePrintAllBills}
-                  title="Print or save as PDF: selected bills of this patient with totals and payments"
-                >
-                  <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2">
-                    <polyline points="6 9 6 2 18 2 18 9" />
-                    <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
-                    <rect x="6" y="14" width="12" height="8" />
-                  </svg>
-                  {selectedPrintCount === allBills.length
-                    ? "Print all bills"
-                    : `Print selected (${selectedPrintCount})`}
-                </button>
-              )}
+              <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                {patientData && (
+                  <>
+                    <DateCalendarPicker
+                      variant="input"
+                      value={activeVisitDate !== "ALL" ? activeVisitDate : targetDate}
+                      onChange={(d) => handleSelectVisitDate(d)}
+                      highlightDates={visitDates}
+                      highlightLabel="Bill generated"
+                      style={{ width: "150px" }}
+                    />
+                    {visitDates.length > 1 && activeVisitDate !== "ALL" && (
+                      <button
+                        type="button"
+                        className="billing-btn-table-outline"
+                        onClick={() => handleSelectVisitDate("ALL")}
+                        style={{ padding: "5px 10px", fontSize: "0.75rem" }}
+                      >
+                        All dates
+                      </button>
+                    )}
+                    {activeVisitDate === "ALL" && visitDates.length > 0 && (
+                      <button
+                        type="button"
+                        className="billing-btn-table-outline"
+                        onClick={() => handleSelectVisitDate(visitDates[0])}
+                        style={{ padding: "5px 10px", fontSize: "0.75rem" }}
+                      >
+                        Latest ({formatVisitDateLabel(visitDates[0])})
+                      </button>
+                    )}
+                  </>
+                )}
+                {patientData?.bills?.length > 0 && (
+                  <button
+                    type="button"
+                    className="billing-btn-table-outline"
+                    disabled={selectedPrintCount === 0}
+                    onClick={handlePrintAllBills}
+                    title="Print or save as PDF: selected bills of this patient with totals and payments"
+                  >
+                    <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2">
+                      <polyline points="6 9 6 2 18 2 18 9" />
+                      <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
+                      <rect x="6" y="14" width="12" height="8" />
+                    </svg>
+                    {selectedPrintCount === scopedBills.length
+                      ? (activeVisitDate !== "ALL" ? `Print bills` : "Print all bills")
+                      : `Print selected (${selectedPrintCount})`}
+                  </button>
+                )}
+              </div>
             </div>
 
             {/* Tabs */}
@@ -973,6 +1103,7 @@ export default function PatientBillsPaymentsPage({ setNotice, onNavigate, select
                             )}
                             <div style={{ fontSize: "0.75rem", color: "#64748b" }}>
                               {b.module || "General"} · {b.payment_status?.toUpperCase() || "OP"}
+                              {getBillDateKey(b) ? ` · ${formatVisitDateLabel(getBillDateKey(b))}` : ""}
                             </div>
                           </td>
                           <td style={{ fontWeight: 600 }}>₹{fmt(bTotal)}</td>
@@ -1207,32 +1338,56 @@ export default function PatientBillsPaymentsPage({ setNotice, onNavigate, select
       <div className="billing-card" style={{ marginTop: "1.25rem" }}>
         <div className="billing-card-header">
           <h2 className="billing-card-title">Recent payments</h2>
-          <span style={{ fontSize: "0.8125rem", color: "#0284c7", fontWeight: 600, cursor: "pointer" }}>
-            View all
-          </span>
+          {patientData?.receipts?.length > 0 && activeVisitDate !== "ALL" && (
+            <button
+              type="button"
+              onClick={() => setShowAllPayments((v) => !v)}
+              style={{ fontSize: "0.8125rem", color: "#0284c7", fontWeight: 600, cursor: "pointer", background: "none", border: "none", padding: 0 }}
+            >
+              {showAllPayments ? `Show ${formatVisitDateLabel(activeVisitDate)}` : `View all (${patientData.receipts.length})`}
+            </button>
+          )}
         </div>
 
         <div className="billing-table-responsive">
-          {(!patientData || !patientData.receipts || patientData.receipts.length === 0) ? (
-            <div className="billing-state-box">
-              <p style={{ margin: 0 }}>
-                {patientData ? "No recent payments recorded for this patient." : "Search for a patient to view payment history."}
-              </p>
-            </div>
-          ) : (
-            <table className="billing-table">
-              <thead>
-                <tr>
-                  <th>Receipt no.</th>
-                  <th>Date & time</th>
-                  <th>Bill / Service</th>
-                  <th>Mode</th>
-                  <th>Amount</th>
-                  <th style={{ textAlign: "right" }}>Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {patientData.receipts.map((rcp: any) => (
+          {(() => {
+            const allReceipts: any[] = patientData?.receipts || [];
+            const visibleReceipts =
+              showAllPayments || activeVisitDate === "ALL"
+                ? allReceipts
+                : allReceipts.filter((rcp: any) => String(rcp.created_at || "").slice(0, 10) === activeVisitDate);
+            if (!patientData || allReceipts.length === 0) {
+              return (
+                <div className="billing-state-box">
+                  <p style={{ margin: 0 }}>
+                    {patientData ? "No recent payments recorded for this patient." : "Search for a patient to view payment history."}
+                  </p>
+                </div>
+              );
+            }
+            if (visibleReceipts.length === 0) {
+              return (
+                <div className="billing-state-box">
+                  <p style={{ margin: 0 }}>
+                    No payments recorded on {formatVisitDateLabel(activeVisitDate)}.
+                  </p>
+                </div>
+              );
+            }
+            return (
+              <table className="billing-table">
+                <thead>
+                  <tr>
+                    <th>Receipt no.</th>
+                    <th>Date & time</th>
+                    <th>Bill / Service</th>
+                    <th>Mode</th>
+                    <th>Amount</th>
+                    <th style={{ textAlign: "right" }}>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visibleReceipts.map((rcp: any) => (
                   <tr key={rcp.id}>
                     <td style={{ fontWeight: 600 }}>{rcp.receipt_no}</td>
                     <td style={{ color: "#64748b" }}>
@@ -1264,10 +1419,11 @@ export default function PatientBillsPaymentsPage({ setNotice, onNavigate, select
                       </button>
                     </td>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
+                  ))}
+                </tbody>
+              </table>
+            );
+          })()}
         </div>
       </div>
 

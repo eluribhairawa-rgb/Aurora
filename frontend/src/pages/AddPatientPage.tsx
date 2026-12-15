@@ -329,12 +329,18 @@ export default function AddPatientPage({ setNotice, onNavigate, onCreate, canEdi
           if (item.id) setPrebookingRefId(item.id);
           const rawName = String(item.patient_name || "").trim();
           if (rawName) {
-            const parts = rawName.split(/\s+/);
+            const titleMatch = rawName.match(/^(Mr|Mrs|Ms)\.?\s+(.*)$/i);
+            const nameWithoutTitle = titleMatch ? (titleMatch[2] || "").trim() : rawName;
+            if (titleMatch) {
+              const t = titleMatch[1].toLowerCase();
+              setNameTitle(t === "mr" ? "Mr." : t === "mrs" ? "Mrs." : "Ms.");
+            }
+            const parts = nameWithoutTitle.split(/\s+/).filter(Boolean);
             if (parts.length > 1) {
               setFirstName(parts[0]);
               setLastName(parts.slice(1).join(" "));
             } else {
-              setFirstName(rawName);
+              setFirstName(nameWithoutTitle);
             }
           }
           if (item.phone) {
@@ -554,8 +560,109 @@ export default function AddPatientPage({ setNotice, onNavigate, onCreate, canEdi
     setPatientId(null);
   };
 
+  const buildTitledNameParts = () => {
+    let fName = firstName.trim().replace(/^(Mr|Mrs|Ms)\.?\s+/i, "").trim();
+    let lName = lastName.trim();
+    if (!lName && fName.includes(" ")) {
+      const parts = fName.split(/\s+/);
+      fName = parts[0];
+      lName = parts.slice(1).join(" ");
+    }
+    const titledFName = nameTitle ? `${nameTitle} ${fName}`.trim() : fName;
+    const fullName = `${titledFName} ${lName}`.trim() || titledFName;
+    return { fName, lName, titledFName, fullName };
+  };
+
+  const hasExistingPatientChanges = (target: Patient | null): boolean => {
+    if (!target) return false;
+    const { titledFName, lName } = buildTitledNameParts();
+    const norm = (v: unknown) => String(v ?? "").trim();
+    return (
+      norm(titledFName) !== norm(target.name) ||
+      norm(lName) !== norm(target.last_name) ||
+      norm(dob) !== norm(target.dob) ||
+      norm(age) !== norm(target.age) ||
+      norm(gender) !== norm(target.gender) ||
+      norm(maritalStatus) !== norm(target.marital_status) ||
+      norm(primaryPhone) !== norm(target.phone) ||
+      norm(altPhone) !== norm(target.family_mobile) ||
+      norm(email) !== norm(target.email) ||
+      norm(address) !== norm(target.address) ||
+      norm(noAllergies ? "" : allergies) !== norm(target.allergies) ||
+      Boolean(noAllergies) !== Boolean(target.no_known_allergies)
+    );
+  };
+
+  const updateExistingPatientRecord = async (targetId: string): Promise<boolean> => {
+    const primaryCodeMatch = primaryCountryCode.match(/\+\d+/)?.[0] || "+91";
+    const altCodeMatch = altCountryCode.match(/\+\d+/)?.[0] || "+91";
+    const { titledFName, lName } = buildTitledNameParts();
+    const updatePayload: Record<string, unknown> = {
+      name: titledFName,
+      last_name: lName,
+      dob: dob || undefined,
+      age: age ? parseInt(String(age), 10) : undefined,
+      gender: gender || undefined,
+      marital_status: maritalStatus || undefined,
+      phone: primaryPhone.trim(),
+      phone_country_code: primaryCodeMatch,
+      primary_country_code: primaryCodeMatch,
+      family_mobile: altPhone.trim() || undefined,
+      family_country_code: altCodeMatch,
+      email: email.trim() || undefined,
+      address: address.trim() || undefined,
+      allergies: noAllergies ? "" : allergies.trim(),
+      no_known_allergies: noAllergies,
+    };
+    await apiFetch(`/api/patients/${encodeURIComponent(targetId)}`, {
+      method: "PUT",
+      body: JSON.stringify(updatePayload),
+    });
+    setExistingPatient((prev) =>
+      prev && prev.patient_id === targetId
+        ? {
+            ...prev,
+            name: titledFName,
+            last_name: lName,
+            dob: dob || prev.dob,
+            age: age ? parseInt(String(age), 10) : prev.age,
+            gender: gender || prev.gender,
+            marital_status: maritalStatus || prev.marital_status,
+            phone: primaryPhone.trim(),
+            family_mobile: altPhone.trim() || prev.family_mobile,
+            email: email.trim() || prev.email,
+            address: address.trim() || prev.address,
+            allergies: noAllergies ? "" : allergies.trim(),
+            no_known_allergies: noAllergies,
+          }
+        : prev
+    );
+    return true;
+  };
+
   const handleRegisterPatient = async (): Promise<string | null> => {
     if (patientId) {
+      if (existingPatient && existingPatient.patient_id === patientId && hasExistingPatientChanges(existingPatient)) {
+        if (!firstName.trim()) {
+          setNotice({ type: "warning", message: "Patient name is required." });
+          return null;
+        }
+        setRegistering(true);
+        try {
+          await updateExistingPatientRecord(patientId);
+          const { fullName } = buildTitledNameParts();
+          setNotice({
+            type: "success",
+            message: `Updated patient details for ${fullName} (${patientId}).`,
+          });
+          return patientId;
+        } catch (err) {
+          reportError(setNotice, err);
+          return null;
+        } finally {
+          setRegistering(false);
+        }
+      }
       setNotice({
         type: "info",
         message: `Patient is already registered with UHID: ${patientId}. You can now book the appointment in Step 3 below.`,
@@ -606,15 +713,7 @@ export default function AddPatientPage({ setNotice, onNavigate, onCreate, canEdi
       }
     }
 
-    let fName = firstName.trim().replace(/^(Mr|Mrs|Ms)\.?\s+/i, "").trim();
-    let lName = lastName.trim();
-    if (!lName && fName.includes(" ")) {
-      const parts = fName.split(/\s+/);
-      fName = parts[0];
-      lName = parts.slice(1).join(" ");
-    }
-    const titledFName = nameTitle ? `${nameTitle} ${fName}`.trim() : fName;
-    const fullName = `${titledFName} ${lName}`.trim() || titledFName;
+    const { titledFName, lName, fullName } = buildTitledNameParts();
     const ageGender = `${age || "-"} / ${gender || "Not specified"}`;
     setRegistering(true);
 
@@ -876,11 +975,20 @@ export default function AddPatientPage({ setNotice, onNavigate, onCreate, canEdi
         currentGender = lastRegisteredPatient.gender;
         currentAddress = lastRegisteredPatient.address;
       } else if (existingPatient) {
-        currentName = `${existingPatient.name || ""} ${existingPatient.last_name || ""}`.trim() || currentName;
-        currentPhone = existingPatient.phone || currentPhone;
-        currentAge = existingPatient.age ? String(existingPatient.age) : currentAge;
-        currentGender = existingPatient.gender || currentGender;
-        currentAddress = existingPatient.address || currentAddress;
+        const { fullName: editedFullName } = buildTitledNameParts();
+        if (hasExistingPatientChanges(existingPatient)) {
+          try {
+            await updateExistingPatientRecord(existingPatient.patient_id);
+          } catch (err) {
+            reportError(setNotice, err);
+            return;
+          }
+        }
+        currentName = editedFullName || `${existingPatient.name || ""} ${existingPatient.last_name || ""}`.trim() || currentName;
+        currentPhone = primaryPhone.trim() || existingPatient.phone || currentPhone;
+        currentAge = age || (existingPatient.age ? String(existingPatient.age) : currentAge);
+        currentGender = gender || existingPatient.gender || currentGender;
+        currentAddress = address.trim() || existingPatient.address || currentAddress;
       }
     }
 
@@ -1441,50 +1549,32 @@ export default function AddPatientPage({ setNotice, onNavigate, onCreate, canEdi
   </style>
 </head>
 <body>
-  <div class="rx-meta-grid">
-    <div class="rx-meta-row">
-      <span class="rx-meta-lbl">Patient Name</span>
-      <span class="rx-meta-sep">:</span>
-      <span class="rx-meta-val" style="font-weight: 700;">${escapeBrandText(target.name || "—")}</span>
+  <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:16px; font-size:12.5px; line-height:1.55; color:#0f172a; padding:4px 2px 6px;">
+    <div style="display:grid; grid-template-columns:62px auto 1fr; column-gap:4px; row-gap:1px;">
+      <span style="font-weight:700; color:#1e293b;">Name</span>
+      <span style="font-weight:700;">:</span>
+      <span style="font-weight:800; text-transform:uppercase;">${escapeBrandText(target.name || "—")}${ageGender ? ` <span style="font-weight:700; text-transform:none;">(${escapeBrandText(String(ageGender).replace(/\s*Years\b/i, "y").replace(/\s*\/\s*/g, ", "))})</span>` : ""}</span>
+      <span style="font-weight:700; color:#1e293b;">Phone</span>
+      <span style="font-weight:700;">:</span>
+      <span style="font-weight:600;">${escapeBrandText((target as { phone?: string }).phone || primaryPhone || "—")}</span>
+      <span style="font-weight:700; color:#1e293b;">ID</span>
+      <span style="font-weight:700;">:</span>
+      <span style="font-weight:800;">${escapeBrandText(target.patientId)}</span>
     </div>
-    <div class="rx-meta-row">
-      <span class="rx-meta-lbl">Date &amp; Time</span>
-      <span class="rx-meta-sep">:</span>
-      <span class="rx-meta-val">${dateStr} • ${timeStr}</span>
-    </div>
-    <div class="rx-meta-row">
-      <span class="rx-meta-lbl">UHID</span>
-      <span class="rx-meta-sep">:</span>
-      <span class="rx-meta-val" style="font-weight: 700;">${escapeBrandText(target.patientId)}</span>
-    </div>
-    <div class="rx-meta-row">
-      <span class="rx-meta-lbl">Token / Queue</span>
-      <span class="rx-meta-sep">:</span>
-      <span class="rx-meta-val">${tokenPart ? `#${escapeBrandText(String(tokenPart))}` : "OPD Walk-in"}</span>
-    </div>
-    <div class="rx-meta-row">
-      <span class="rx-meta-lbl">Age / Gender</span>
-      <span class="rx-meta-sep">:</span>
-      <span class="rx-meta-val">${escapeBrandText(ageGender)}</span>
-    </div>
-    <div class="rx-meta-row">
-      <span class="rx-meta-lbl">Doctor</span>
-      <span class="rx-meta-sep">:</span>
-      <span class="rx-meta-val" style="font-weight: 700;">${docText}</span>
-    </div>
-    <div class="rx-meta-row">
-      <span class="rx-meta-lbl">Department</span>
-      <span class="rx-meta-sep">:</span>
-      <span class="rx-meta-val">${deptText}</span>
-    </div>
-    <div class="rx-meta-row">
-      <span class="rx-meta-lbl">Diagnosis</span>
-      <span class="rx-meta-sep">:</span>
-      <span class="rx-meta-val" style="font-weight: 700;">${diagText}</span>
+    <div style="display:grid; grid-template-columns:56px auto 1fr; column-gap:4px; row-gap:1px; white-space:nowrap;">
+      <span style="font-weight:700; color:#1e293b;">Date</span>
+      <span style="font-weight:700;">:</span>
+      <span style="font-weight:800;">${escapeBrandText(dateStr)}</span>
+      <span style="font-weight:700; color:#1e293b;">#Visit</span>
+      <span style="font-weight:700;">:</span>
+      <span style="font-weight:600;">${tokenPart ? escapeBrandText(String(tokenPart)) : "—"}</span>
     </div>
   </div>
+  <div style="height:1px; background:#334155; margin:2px 0 6px;"></div>
   ${vitalsBlockHtml}
-  <div class="rx-divider"></div>
+  <div style="font-size:12.5px; color:#0f172a; margin:4px 2px 10px; padding-bottom:2px; display:inline-block; border-bottom:1px solid #0f172a;">
+    <strong style="font-style:italic;">Diagnosis:</strong> <strong style="text-transform:uppercase;">${diagText}</strong>
+  </div>
   <div class="rx-symbol">℞</div>
 </body>
 </html>`;
@@ -2784,7 +2874,13 @@ export default function AddPatientPage({ setNotice, onNavigate, onCreate, canEdi
             disabled={registering}
             onClick={() => void handleRegisterPatient()}
           >
-            {registering ? "Registering…" : patientId ? `✓ Patient Registered (${patientId})` : "Register Patient"}
+            {registering
+              ? (existingPatient ? "Updating…" : "Registering…")
+              : patientId
+                ? (existingPatient && existingPatient.patient_id === patientId && hasExistingPatientChanges(existingPatient)
+                    ? `Update Patient (${patientId})`
+                    : `✓ Patient Registered (${patientId})`)
+                : "Register Patient"}
           </button>
           {patientId && (
             <button

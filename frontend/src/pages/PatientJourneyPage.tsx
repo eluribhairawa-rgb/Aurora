@@ -388,6 +388,7 @@ export default function PatientJourneyPage({ setNotice, onNavigate, selectedPati
             ? `${new Date(rx.created_at).toISOString().slice(0, 10)} • ${formatTimeIST(rx.created_at)}`
             : "",
           patientUhid: rx.patient_id || p.patient_id,
+          phone: rx.phone || p.phone || undefined,
           tokenText: rx.token_no ? `#Token ${rx.token_no}` : "OPD Visit",
           ageGenderText: `${p.age ? `${p.age} Years` : "—"} / ${p.gender || "—"}`,
           doctorName: rx.doctor_name || journey.doctor_name || "",

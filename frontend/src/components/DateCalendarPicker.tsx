@@ -47,6 +47,8 @@ type Props = {
   style?: CSSProperties;
   ariaLabel?: string;
   title?: string;
+  highlightDates?: string[];
+  highlightLabel?: string;
 };
 
 /** Compact calendar pill/input + popover shared across all modules. */
@@ -64,7 +66,10 @@ export default function DateCalendarPicker({
   style,
   ariaLabel,
   title,
+  highlightDates,
+  highlightLabel,
 }: Props) {
+  const highlightSet = useMemo(() => new Set(highlightDates || []), [highlightDates]);
   const todayIso = toIsoDate(new Date());
   const initialDate = safeParseIso(value, todayIso);
   const [pending, setPending] = useState(value || todayIso);
@@ -269,13 +274,26 @@ export default function DateCalendarPicker({
               {days.map(({ date, inMonth }) => {
                 const iso = toIsoDate(date);
                 const selected = iso === pending;
+                const isHighlighted = highlightSet.has(iso);
                 const outOfRange = Boolean((min && iso < min) || (max && iso > max));
+                const highlightStyle: CSSProperties | undefined = isHighlighted
+                  ? selected
+                    ? { boxShadow: "0 0 0 2px #14b8a6" }
+                    : {
+                        background: "#ccfbf1",
+                        color: "#0f766e",
+                        fontWeight: 700,
+                        border: "1px solid #5eead4",
+                      }
+                  : undefined;
                 return (
                   <button
                     key={iso}
                     type="button"
                     disabled={outOfRange}
                     className={`${inMonth ? "" : "muted"} ${selected ? "selected" : ""}`}
+                    style={highlightStyle}
+                    title={isHighlighted ? (highlightLabel || "Has records") : undefined}
                     onClick={() => selectDay(date)}
                   >
                     {date.getDate()}
