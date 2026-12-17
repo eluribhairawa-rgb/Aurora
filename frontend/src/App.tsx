@@ -445,7 +445,7 @@ const PAGE_SUBTITLES: Record<string, string> = {
   admin: "Clinic administration panel.",
 };
 
-const DEFAULT_IDLE_TIMEOUT_SECONDS = 8 * 60 * 60;
+const DEFAULT_IDLE_TIMEOUT_SECONDS = 60 * 60;
 
 function formatMinutes(ms: number): string {
   const minutes = Math.round((ms / 60000) * 10) / 10;

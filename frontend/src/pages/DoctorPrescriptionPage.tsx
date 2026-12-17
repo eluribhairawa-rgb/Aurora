@@ -5,7 +5,7 @@ import type { Dispatch, SetStateAction } from "react";
 import { apiFetch, reportError, getHospitalCode } from "../lib/api";
 import { API_BASE } from "../lib/constants";
 import type { DoctorSchedule, Notice } from "../types";
-import PrescriptionSheet, { PRESCRIPTION_SHEET_PRINT_CSS } from "../components/PrescriptionSheet";
+import PrescriptionSheet, { PRESCRIPTION_SHEET_PRINT_CSS, recordedVitals } from "../components/PrescriptionSheet";
 import type { PrescriptionSheetProps } from "../components/PrescriptionSheet";
 import { buildHospaiPrintFooterCss, promptPrintHeaderOption } from "../lib/printViaIframe";
 
@@ -475,6 +475,7 @@ export default function DoctorPrescriptionPage({ setNotice, onOpenPatient, onNav
   // Clinical Details
   const [symptoms, setSymptoms] = useState("");
   const [diagnosis, setDiagnosis] = useState("");
+  const [patientBloodGroup, setPatientBloodGroup] = useState("");
   const [vitalsBp, setVitalsBp] = useState("");
   const [vitalsPulse, setVitalsPulse] = useState("");
   const [vitalsTemp, setVitalsTemp] = useState("");
@@ -1053,6 +1054,15 @@ export default function DoctorPrescriptionPage({ setNotice, onOpenPatient, onNav
     });
   }, [directorySearch, registeredPatients]);
 
+  // Called when switching patients, so one patient's readings never carry over to the next.
+  const clearVitalsFields = () => {
+    [setVitalsBp, setVitalsPulse, setVitalsTemp, setVitalsWeight, setVitalsSpo2,
+      setVitalsRespRate, setVitalsHeight, setVitalsPainScore, setVitalsBloodSugar].forEach((set) => set(""));
+    setPatientBloodGroup("");
+    setLatestVitalsRecord(null);
+    setVitalsSourceUhid("");
+  };
+
   // Auto-fill vitals from latest recorded patient vitals
   const loadPatientLatestVitals = async (uhid: string, fallbackPatient?: any, forceNotification = false) => {
     if (!uhid || !uhid.trim()) {
@@ -1064,7 +1074,8 @@ export default function DoctorPrescriptionPage({ setNotice, onOpenPatient, onNav
     const cleanUhid = uhid.trim();
     setLoadingVitals(true);
     try {
-      const res = await apiFetch<{ vitals?: any[] }>(`/api/patients/${encodeURIComponent(cleanUhid)}/vitals`);
+      const res = await apiFetch<{ vitals?: any[]; blood_group?: string | null }>(`/api/patients/${encodeURIComponent(cleanUhid)}/vitals`);
+      setPatientBloodGroup(res?.blood_group || "");
       const vitalsList = res?.vitals && Array.isArray(res.vitals) ? res.vitals : [];
 
       if (vitalsList.length > 0) {
@@ -1323,6 +1334,7 @@ export default function DoctorPrescriptionPage({ setNotice, onOpenPatient, onNav
       }
     }
 
+    if ((patient.uhid || "") !== patientUhid) clearVitalsFields();
     setActiveQueueItem(patient);
     setPatientLocked(true);
     setAppointmentId(patient.appointmentId || null);
@@ -1468,6 +1480,7 @@ export default function DoctorPrescriptionPage({ setNotice, onOpenPatient, onNav
     setVitalsHeight("");
     setVitalsPainScore("");
     setVitalsBloodSugar("");
+    setPatientBloodGroup("");
     setLoadingVitals(false);
     setLatestVitalsRecord(null);
     setVitalsSourceUhid("");
@@ -1868,6 +1881,7 @@ export default function DoctorPrescriptionPage({ setNotice, onOpenPatient, onNav
   const handlePickSearchedPatient = async (p: any) => {
     const uhid = p.patient_id || p.id || "";
     const fullName = getPatientFullName(p);
+    if (uhid !== patientUhid) clearVitalsFields();
     setPatientLocked(true);
     setPatientUhid(uhid);
     setPatientName(fullName);
@@ -3627,6 +3641,7 @@ export default function DoctorPrescriptionPage({ setNotice, onOpenPatient, onNav
             doctorName,
             department,
             diagnosis,
+            bloodGroup: patientBloodGroup || undefined,
             vitals: { bp: vitalsBp, pulse: vitalsPulse, temp: vitalsTemp, weight: vitalsWeight, spo2: vitalsSpo2, respRate: vitalsRespRate, height: vitalsHeight, painScore: vitalsPainScore, bloodSugar: vitalsBloodSugar },
             labs: { fbs: labFbs, ppbs: labPpbs, hba1c: labHba1c, tchol: labTchol, ldl: labLdl, tgl: labTgl, vitd: labVitd },
             medicines,
@@ -3895,6 +3910,8 @@ export default function DoctorPrescriptionPage({ setNotice, onOpenPatient, onNav
             doctorName: printingOlderRx.doctor_name || doctorName,
             department: printingOlderRx.department || department,
             diagnosis: printingOlderRx.diagnosis || "Under Evaluation",
+            vitals: recordedVitals(printingOlderRx.vitals),
+            bloodGroup: printingOlderRx.blood_group || undefined,
             labs: {
               fbs: printingOlderRx.lab_fbs,
               ppbs: printingOlderRx.lab_ppbs,
@@ -3978,6 +3995,8 @@ export default function DoctorPrescriptionPage({ setNotice, onOpenPatient, onNav
                 doctorName: previewOlderRx.doctor_name || doctorName,
                 department: previewOlderRx.department || department,
                 diagnosis: previewOlderRx.diagnosis || "Under Evaluation",
+                vitals: recordedVitals(previewOlderRx.vitals),
+                bloodGroup: previewOlderRx.blood_group || undefined,
                 labs: {
                   fbs: previewOlderRx.lab_fbs,
                   ppbs: previewOlderRx.lab_ppbs,

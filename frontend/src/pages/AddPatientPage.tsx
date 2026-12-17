@@ -6,6 +6,7 @@ import type { Notice, Patient, PatientForm } from "../types";
 import { apiFetch, reportError } from "../lib/api";
 import { printViaIframe } from "../lib/printViaIframe";
 import { calculateAgeFromDob } from "../lib/format";
+import DobInput from "../components/DobInput";
 import { describeFeeQuote, doctorsInDepartment, isDoctorUnavailable, useDoctorDirectory, useFeeQuote } from "../lib/doctorDirectory";
 import { Modal } from "../components/ui";
 import { COUNTRY_CODE_RULES, parsePhoneInput, splitStoredPhone, toWhatsAppNumber, validateMobileByCountry } from "../lib/phone";
@@ -472,55 +473,9 @@ export default function AddPatientPage({ setNotice, onNavigate, onCreate, canEdi
     }
   };
 
-  const getTodayIso = () => {
-    const d = new Date();
-    const year = d.getFullYear();
-    const month = String(d.getMonth() + 1).padStart(2, "0");
-    const day = String(d.getDate()).padStart(2, "0");
-    return `${year}-${month}-${day}`;
-  };
-
-  const handleDobChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    let val = e.target.value;
-    if (val) {
-      const parts = val.split("-");
-      if (parts[0] && parts[0].length > 4) {
-        parts[0] = parts[0].slice(0, 4);
-        val = parts.join("-");
-      }
-      const todayIso = getTodayIso();
-      if (val > todayIso) {
-        val = todayIso;
-        setNotice({ type: "error", message: "Date of Birth cannot be in the future." });
-      }
-    }
+  const handleDobChange = (val: string) => {
     setDob(val);
-    if (val) {
-      const calculated = calculateAgeFromDob(val);
-      setAge(calculated);
-    } else {
-      setAge("");
-    }
-  };
-
-  const handleDobBlur = () => {
-    if (dob) {
-      const todayIso = getTodayIso();
-      if (dob > todayIso) {
-        setDob(todayIso);
-        const calc = calculateAgeFromDob(todayIso);
-        setAge(calc);
-        setNotice({ type: "error", message: "Date of Birth cannot be in the future." });
-        return;
-      }
-      const parts = dob.split("-");
-      if (parts[0] && parts[0].length > 4) {
-        const fixed = `${parts[0].slice(0, 4)}-${parts[1] || "01"}-${parts[2] || "01"}`;
-        setDob(fixed);
-        const calc = calculateAgeFromDob(fixed);
-        setAge(calc);
-      }
-    }
+    setAge(val ? calculateAgeFromDob(val) : "");
   };
 
   const resetPatientDetailsForm = () => {
@@ -2627,13 +2582,9 @@ export default function AddPatientPage({ setNotice, onNavigate, onCreate, canEdi
             <label style={{ fontSize: "12.5px", fontWeight: 600, color: "#334155", display: "block", marginBottom: "6px" }}>
               Date of Birth (optional)
             </label>
-            <input
-              type="date"
+            <DobInput
               value={dob}
               onChange={handleDobChange}
-              onBlur={handleDobBlur}
-              max={new Date().toISOString().split("T")[0]}
-              min="1900-01-01"
               className="pharmacy-rx-search-input"
               style={{ height: "42px", padding: "0 12px", borderRadius: "8px", border: "1px solid #cbd5e1", width: "100%", boxSizing: "border-box" }}
             />

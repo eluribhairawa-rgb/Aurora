@@ -1333,6 +1333,34 @@ def search_patients(db, query, hospital_id=None, visit_status=None):
     return results
 
 
+BLOOD_GROUPS = ("A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-")
+
+
+def normalize_blood_group(value):
+    """Standard spelling for the usual groups ("o +ve", "B positive"); anything else, such as a rare
+    group, is kept as typed."""
+    typed = " ".join(str(value or "").split())
+    compact = typed.upper().replace(" ", "")
+    for word, sign in (("POSITIVE", "+"), ("NEGATIVE", "-"), ("+VE", "+"), ("-VE", "-")):
+        compact = compact.replace(word, sign)
+    return compact if compact in BLOOD_GROUPS else typed
+
+
+def get_patient_blood_group(db, patient_id):
+    with get_connection(db) as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT blood_group FROM patients WHERE patient_id = ?", (patient_id,))
+        row = cursor.fetchone()
+        return (row["blood_group"] if row else None) or None
+
+
+def set_patient_blood_group(db, patient_id, blood_group):
+    with get_connection(db) as conn:
+        cursor = conn.cursor()
+        cursor.execute("UPDATE patients SET blood_group = ? WHERE patient_id = ?", (blood_group, patient_id))
+        conn.commit()
+
+
 def get_patient_vitals(db, patient_id, admission_id=None):
     with get_connection(db) as conn:
         cursor = conn.cursor()
@@ -1367,6 +1395,7 @@ def add_patient_vitals(db, patient_id, data):
     weight = parse_float(data.get("weight"))
     height = parse_float(data.get("height"))
     spo2 = parse_float(data.get("spo2"))
+    extras = {k: parse_int(data.get(k)) for k in ("respiratory_rate", "pain_score", "blood_sugar")}
 
     if bp is None and pulse is None and temperature is None and weight is None and height is None and spo2 is None:
         return None
@@ -1388,7 +1417,8 @@ def add_patient_vitals(db, patient_id, data):
                 latest.get("temperature") == temperature and 
                 latest.get("weight") == weight and 
                 latest.get("height") == height and 
-                latest.get("spo2") == spo2
+                latest.get("spo2") == spo2 and
+                all(v is None or latest.get(k) == v for k, v in extras.items())
             ):
                 insert_new = False
             else:
@@ -1399,10 +1429,12 @@ def add_patient_vitals(db, patient_id, data):
         if insert_new:
             cursor.execute(
                 """
-                INSERT INTO patient_vitals (patient_id, bp, pulse, temperature, weight, height, spo2)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO patient_vitals (patient_id, bp, pulse, temperature, weight, height, spo2,
+                                            respiratory_rate, pain_score, blood_sugar)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (patient_id, bp, pulse, temperature, weight, height, spo2)
+                (patient_id, bp, pulse, temperature, weight, height, spo2,
+                 extras["respiratory_rate"], extras["pain_score"], extras["blood_sugar"])
             )
             conn.commit()
             return cursor.lastrowid

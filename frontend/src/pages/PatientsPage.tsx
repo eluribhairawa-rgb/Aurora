@@ -9,6 +9,7 @@ import { Alert, Badge, Button, Checkbox, ConfirmDialog, Input, Modal, Select, Ta
 import { API_BASE, SUPPORTED_DOCUMENT_ACCEPT, SUPPORTED_DOCUMENT_EXTENSIONS } from "../lib/constants";
 import { apiFetch, reportError } from "../lib/api";
 import { calculateAgeFromDob, formatDate, formatDateTimeIST, getISTDateTimeKey, getTimestamp, stripUploadTimestampPrefix, inrDigits } from "../lib/format";
+import DobInput from "../components/DobInput";
 import { printViaIframe } from "../lib/printViaIframe";
 import { exportPDF, downloadPDF, patientFilename } from "../lib/exportService";
 import { PRINT_BRAND_HEADER_DATA_URI, PRINT_WATERMARK_DATA_URI } from "../lib/printBrand";
@@ -1664,34 +1665,11 @@ function PatientDetail({
               <p className="muted">Last Name</p>
               <Input value={editForm.last_name} onChange={(event) => setEditForm({ ...editForm, last_name: event.target.value })} />
               <p className="muted">DOB</p>
-              <Input
-                type="date"
+              <DobInput
                 value={editForm.dob ? editForm.dob.split("T")[0] : ""}
-                max={new Date().toISOString().split("T")[0]}
-                min="1900-01-01"
-                onChange={(event) => {
-                  let val = event.target.value;
-                  if (val) {
-                    const parts = val.split("-");
-                    if (parts[0] && parts[0].length > 4) {
-                      parts[0] = parts[0].slice(0, 4);
-                      val = parts.join("-");
-                    }
-                    const todayStr = new Date().toISOString().split("T")[0];
-                    if (val > todayStr) {
-                      val = todayStr;
-                      setNotice({ type: "warning", message: "Date of Birth cannot be in the future." });
-                    }
-                  }
+                onChange={(val) => {
                   const autoAge = calculateAgeFromDob(val);
-                  setEditForm((prev) => {
-                    if (!prev) return prev;
-                    return {
-                      ...prev,
-                      dob: val,
-                      age: autoAge,
-                    };
-                  });
+                  setEditForm((prev) => (prev ? { ...prev, dob: val, age: autoAge } : prev));
                 }}
               />
               <p className="muted">Age (Auto-calculated formula)</p>

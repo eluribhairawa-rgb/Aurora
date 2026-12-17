@@ -8,7 +8,7 @@ import { Button, Modal } from "../components/ui";
 import type { Notice, Patient } from "../types";
 import html2canvas from "html2canvas";
 import { jsPDF } from "jspdf";
-import PrescriptionSheet, { PRESCRIPTION_SHEET_PRINT_CSS } from "../components/PrescriptionSheet";
+import PrescriptionSheet, { PRESCRIPTION_SHEET_PRINT_CSS, recordedVitals } from "../components/PrescriptionSheet";
 import type { PrescriptionSheetProps } from "../components/PrescriptionSheet";
 import { buildHospaiPrintFooterCss, promptPrintHeaderOption } from "../lib/printViaIframe";
 import { formatTimeIST } from "../lib/format";
@@ -394,6 +394,8 @@ export default function PatientJourneyPage({ setNotice, onNavigate, selectedPati
           doctorName: rx.doctor_name || journey.doctor_name || "",
           department: rx.department || journey.department || "",
           diagnosis: rx.diagnosis || "Under Evaluation",
+          vitals: recordedVitals(rx.vitals),
+          bloodGroup: rx.blood_group || undefined,
           labs: {
             fbs: rx.lab_fbs, ppbs: rx.lab_ppbs, hba1c: rx.lab_hba1c, tchol: rx.lab_tchol,
             ldl: rx.lab_ldl, tgl: rx.lab_tgl, vitd: rx.lab_vitd,

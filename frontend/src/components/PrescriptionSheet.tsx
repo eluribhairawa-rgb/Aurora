@@ -66,6 +66,20 @@ function withUnit(val: string | undefined, unit: string): string {
   return s.toLowerCase().includes(unit.toLowerCase()) ? s : `${s} ${unit}`;
 }
 
+/** Sheet vitals for a saved prescription, from the record returned by /api/prescriptions. */
+export function recordedVitals(r: Record<string, unknown> | null | undefined): PrescriptionSheetProps["vitals"] {
+  if (!r) return undefined;
+  const text = (key: string, suffix = "") => {
+    const value = r[key];
+    return value === null || value === undefined || value === "" ? "" : `${value}${suffix}`;
+  };
+  return {
+    bp: text("bp"), pulse: text("pulse"), temp: text("temperature", " °F"), weight: text("weight"),
+    height: text("height"), spo2: text("spo2", "%"), respRate: text("respiratory_rate", " /min"),
+    painScore: text("pain_score"), bloodSugar: text("blood_sugar", " mg/dL"),
+  };
+}
+
 export default function PrescriptionSheet(opts: PrescriptionSheetProps) {
   const docBrand = useBranding();
 

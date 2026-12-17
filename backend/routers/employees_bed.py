@@ -99,17 +99,28 @@ def employees_deactivate(employee_id: str, db: Session = Depends(get_db), user: 
 @router.get("/patients/{patient_id}/vitals")
 def patient_vitals_list(patient_id: str, admission_id: int | None = None, db: Session = Depends(get_db),
                          user: dict = Depends(require_permissions("patients.read"))):
-    return {"vitals": [row_to_dict(v) for v in lq.get_patient_vitals(db, patient_id, admission_id=admission_id)]}
+    return {"vitals": [row_to_dict(v) for v in lq.get_patient_vitals(db, patient_id, admission_id=admission_id)],
+            "blood_group": lq.get_patient_blood_group(db, patient_id)}
 
 
 @router.post("/patients/{patient_id}/vitals")
 def patient_vitals_create(patient_id: str, request: Request, payload: dict = Body(...), db: Session = Depends(get_db),
                            user: dict = Depends(require_permissions("patients.write"))):
-    try:
-        vital_id = lq.record_vitals(db, patient_id, payload, user.get("username"),
-                                     encounter_id=payload.get("encounter_id"), admission_id=payload.get("admission_id"))
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+    # Blood group belongs to the patient, not to one reading.
+    blood_group = lq.normalize_blood_group(payload.get("blood_group"))
+    if len(blood_group) > 20:
+        raise HTTPException(status_code=400, detail="Blood group must be 20 characters or fewer.")
+    readings = ("bp", "pulse", "temperature", "spo2", "respiratory_rate", "height", "weight", "pain_score", "blood_sugar")
+    # A blood group on its own must not add an empty reading, which would hide the previous vitals.
+    vital_id = None
+    if not blood_group or any(payload.get(k) not in (None, "") for k in readings):
+        try:
+            vital_id = lq.record_vitals(db, patient_id, payload, user.get("username"),
+                                         encounter_id=payload.get("encounter_id"), admission_id=payload.get("admission_id"))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+    if blood_group:
+        lq.set_patient_blood_group(db, patient_id, blood_group)
     log_audit_event(db, user, client_ip(request), "create", "patient_vitals", str(vital_id), {"patient_id": patient_id})
     return {"status": "ok", "vital_id": vital_id}
 

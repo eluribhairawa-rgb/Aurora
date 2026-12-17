@@ -102,7 +102,7 @@ nginx and must not be re-opened without a security review.
 | `POSTGRES_URL_PASSWORD` | Optional URL-encoded copy of the DB password (only if it contains `@ : / # %`); defaults to `POSTGRES_PASSWORD` |
 | `SESSION_PEPPER` | Secret mixed into session-token hashes |
 | `SESSION_COOKIE_SECURE` | `true` behind HTTPS; `false` only for plain-HTTP local use |
-| `SESSION_TTL_MINUTES` | Idle session lifetime (staging: 480) |
+| `SESSION_TTL_MINUTES` | Idle session lifetime (staging: 60) |
 | `DEFAULT_ADMIN_USERNAME`, `DEFAULT_ADMIN_PASSWORD` | Super-admin seeded on first start |
 | `APP_BIND`, `APP_PORT` | Interface/port nginx publishes |
 | Optional: `GEMINI_API_KEY`, `RAZORPAY_KEY_ID/SECRET`, `BUCKET_URL`, `AWS_*`, `QWEN_OCR_URL/MODEL` | Feature integrations; leave unset to disable |

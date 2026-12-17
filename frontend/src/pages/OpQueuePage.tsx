@@ -2,7 +2,7 @@ import { formatTimeIST } from "../lib/format";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { Modal } from "../components/ui";
-import PrescriptionSheet, { PRESCRIPTION_SHEET_PRINT_CSS } from "../components/PrescriptionSheet";
+import PrescriptionSheet, { PRESCRIPTION_SHEET_PRINT_CSS, recordedVitals } from "../components/PrescriptionSheet";
 import type { PrescriptionSheetProps } from "../components/PrescriptionSheet";
 import { buildHospaiPrintFooterCss, promptPrintHeaderOption } from "../lib/printViaIframe";
 import { apiFetch, reportError } from "../lib/api";
@@ -80,6 +80,7 @@ export default function OpQueuePage({ setNotice, onOpenPatient, onNavigate, scop
     weight: "",
     pain_score: "",
     blood_sugar: "",
+    blood_group: "",
   });
 
   // Calling state animation
@@ -457,7 +458,16 @@ export default function OpQueuePage({ setNotice, onOpenPatient, onNavigate, scop
       weight: "",
       pain_score: "",
       blood_sugar: "",
+      blood_group: "",
     });
+    const uhid = (patient.uhid || "").trim();
+    if (!uhid) return;
+    // Show the blood group already on record, without overwriting a choice made meanwhile.
+    apiFetch<{ blood_group?: string | null }>(`/api/patients/${encodeURIComponent(uhid)}/vitals`)
+      .then((res) => {
+        if (res?.blood_group) setVitalsForm((prev) => (prev.blood_group ? prev : { ...prev, blood_group: res.blood_group! }));
+      })
+      .catch(() => {});
   };
 
   const handleSaveVitals = async (e: React.FormEvent) => {
@@ -488,6 +498,7 @@ export default function OpQueuePage({ setNotice, onOpenPatient, onNavigate, scop
           weight: vitalsForm.weight || null,
           pain_score: vitalsForm.pain_score || null,
           blood_sugar: vitalsForm.blood_sugar || null,
+          blood_group: vitalsForm.blood_group || null,
         }),
       });
       setNotice({ type: "success", message: `Vitals recorded for ${vitalsPatient.name} (${uhid}).` });
@@ -502,6 +513,7 @@ export default function OpQueuePage({ setNotice, onOpenPatient, onNavigate, scop
         weight: "",
         pain_score: "",
         blood_sugar: "",
+        blood_group: "",
       });
     } catch (err) {
       reportError(setNotice, err);
@@ -545,6 +557,8 @@ export default function OpQueuePage({ setNotice, onOpenPatient, onNavigate, scop
           doctorName: rx.doctor_name || patient.doctor || "",
           department: rx.department || patient.department || "",
           diagnosis: rx.diagnosis || "Under Evaluation",
+          vitals: recordedVitals(rx.vitals),
+          bloodGroup: rx.blood_group || undefined,
           labs: {
             fbs: rx.lab_fbs,
             ppbs: rx.lab_ppbs,
@@ -1304,6 +1318,30 @@ export default function OpQueuePage({ setNotice, onOpenPatient, onNavigate, scop
                     />
                   </label>
                 ))}
+                <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, fontWeight: 600, color: "#334155" }}>
+                  <span>Blood Group</span>
+                  <div style={{ display: "flex" }}>
+                    <input
+                      type="text"
+                      value={vitalsForm.blood_group}
+                      maxLength={20}
+                      placeholder="Type or select"
+                      onChange={(e) => setVitalsForm((prev) => ({ ...prev, blood_group: e.target.value }))}
+                      style={{ flex: 1, minWidth: 0, height: 36, padding: "0 10px", borderRadius: "8px 0 0 8px", border: "1px solid #cbd5e1", fontSize: 13 }}
+                    />
+                    <select
+                      aria-label="Pick blood group"
+                      value=""
+                      onChange={(e) => setVitalsForm((prev) => ({ ...prev, blood_group: e.target.value }))}
+                      style={{ width: 34, height: 36, borderRadius: "0 8px 8px 0", border: "1px solid #cbd5e1", borderLeft: "none", background: "#ffffff", cursor: "pointer" }}
+                    >
+                      <option value="" disabled hidden></option>
+                      {["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"].map((g) => (
+                        <option key={g} value={g}>{g}</option>
+                      ))}
+                    </select>
+                  </div>
+                </label>
               </div>
               <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 14 }}>
                 <button

@@ -496,7 +496,7 @@ def prescriptions_create(payload: dict = Body(...), db: Session = Depends(get_db
                     UPDATE prescriptions
                     SET doctor_name = ?, department = ?, diagnosis = ?, lab_tests = ?, advice = ?, follow_up_date = ?,
                         lab_fbs = ?, lab_ppbs = ?, lab_hba1c = ?, lab_tchol = ?, lab_ldl = ?, lab_tgl = ?, lab_vitd = ?,
-                        save_token = ?, dispense_status = ?
+                        save_token = ?, dispense_status = ?, updated_at = CURRENT_TIMESTAMP
                     WHERE id = ?
                     """,
                     (payload.get("doctor_name"), payload.get("department"), payload.get("diagnosis"), payload.get("lab_tests"),
@@ -642,7 +642,7 @@ def prescriptions_update(
                 UPDATE prescriptions
                 SET doctor_name = ?, department = ?, diagnosis = ?, lab_tests = ?, advice = ?, follow_up_date = ?,
                     lab_fbs = ?, lab_ppbs = ?, lab_hba1c = ?, lab_tchol = ?, lab_ldl = ?, lab_tgl = ?, lab_vitd = ?,
-                    dispense_status = ?
+                    dispense_status = ?, updated_at = CURRENT_TIMESTAMP
                 WHERE id = ?
                 """,
                 (
@@ -795,6 +795,23 @@ def prescriptions_list(patient_id: str | None = None, db: Session = Depends(get_
                     meds_by_presc[m["prescription_id"]].append(m)
                 for p in prescriptions:
                     p["medicines"] = meds_by_presc.get(p["id"], [])
+                    # The vitals on record when this prescription was saved (the save itself writes its
+                    # vitals just after the prescription row, hence the margin).
+                    cursor.execute(
+                        """
+                        SELECT bp, pulse, temperature, weight, height, spo2, respiratory_rate, pain_score, blood_sugar
+                        FROM patient_vitals
+                        WHERE patient_id = ? AND recorded_at <=
+                              (SELECT COALESCE(updated_at, created_at) + INTERVAL '1 minute' FROM prescriptions WHERE id = ?)
+                        ORDER BY recorded_at DESC, id DESC LIMIT 1
+                        """,
+                        (patient_id, p["id"]),
+                    )
+                    vitals = cursor.fetchone()
+                    p["vitals"] = dict(vitals) if vitals else None
+                    cursor.execute("SELECT blood_group FROM patients WHERE patient_id = ?", (patient_id,))
+                    patient = cursor.fetchone()
+                    p["blood_group"] = patient["blood_group"] if patient else None
             return {"prescriptions": prescriptions}
         except Exception as e:
             raise HTTPException(status_code=500, detail=f"Failed to fetch prescriptions: {e}")
