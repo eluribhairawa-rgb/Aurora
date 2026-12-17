@@ -7,6 +7,7 @@ import { apiFetch, reportError } from "../lib/api";
 import { printViaIframe } from "../lib/printViaIframe";
 import { calculateAgeFromDob } from "../lib/format";
 import DobInput from "../components/DobInput";
+import TitleSelect, { splitTitle } from "../components/TitleSelect";
 import { describeFeeQuote, doctorsInDepartment, isDoctorUnavailable, useDoctorDirectory, useFeeQuote } from "../lib/doctorDirectory";
 import { Modal } from "../components/ui";
 import { COUNTRY_CODE_RULES, parsePhoneInput, splitStoredPhone, toWhatsAppNumber, validateMobileByCountry } from "../lib/phone";
@@ -145,15 +146,9 @@ export default function AddPatientPage({ setNotice, onNavigate, onCreate, canEdi
     setExistingPatient(patient);
     setPatientId(patient.patient_id);
     const rawExistingName = (patient.name || "").trim();
-    const titleMatch = rawExistingName.match(/^(Mr|Mrs|Ms)\.?\s+(.*)$/i);
-    if (titleMatch) {
-      const t = titleMatch[1].toLowerCase();
-      setNameTitle(t === "mr" ? "Mr." : t === "mrs" ? "Mrs." : "Ms.");
-      setFirstName(titleMatch[2] || "");
-    } else {
-      setNameTitle("");
-      setFirstName(rawExistingName);
-    }
+    const existing = splitTitle(rawExistingName);
+    setNameTitle(existing.title);
+    setFirstName(existing.name);
     setLastName(patient.last_name || "");
     setDob(patient.dob || "");
     if (patient.dob) {
@@ -243,7 +238,7 @@ export default function AddPatientPage({ setNotice, onNavigate, onCreate, canEdi
   }, [registrationDate]);
 
   // Personal information state
-  const [nameTitle, setNameTitle] = useState<"" | "Mr." | "Mrs." | "Ms.">("");
+  const [nameTitle, setNameTitle] = useState("");
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [dob, setDob] = useState("");
@@ -330,12 +325,8 @@ export default function AddPatientPage({ setNotice, onNavigate, onCreate, canEdi
           if (item.id) setPrebookingRefId(item.id);
           const rawName = String(item.patient_name || "").trim();
           if (rawName) {
-            const titleMatch = rawName.match(/^(Mr|Mrs|Ms)\.?\s+(.*)$/i);
-            const nameWithoutTitle = titleMatch ? (titleMatch[2] || "").trim() : rawName;
-            if (titleMatch) {
-              const t = titleMatch[1].toLowerCase();
-              setNameTitle(t === "mr" ? "Mr." : t === "mrs" ? "Mrs." : "Ms.");
-            }
+            const { title, name: nameWithoutTitle } = splitTitle(rawName);
+            if (title) setNameTitle(title);
             const parts = nameWithoutTitle.split(/\s+/).filter(Boolean);
             if (parts.length > 1) {
               setFirstName(parts[0]);
@@ -516,7 +507,8 @@ export default function AddPatientPage({ setNotice, onNavigate, onCreate, canEdi
   };
 
   const buildTitledNameParts = () => {
-    let fName = firstName.trim().replace(/^(Mr|Mrs|Ms)\.?\s+/i, "").trim();
+    // A title typed into the name is dropped only when one is chosen, so it is never doubled.
+    let fName = nameTitle ? splitTitle(firstName).name : firstName.trim();
     let lName = lastName.trim();
     if (!lName && fName.includes(" ")) {
       const parts = fName.split(/\s+/);
@@ -2536,23 +2528,15 @@ export default function AddPatientPage({ setNotice, onNavigate, onCreate, canEdi
               Patient Name <span style={{ color: "#ef4444" }}>*</span>
             </label>
             <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
-              <select
+              <TitleSelect
                 value={nameTitle}
-                aria-label="Title"
-                onChange={(e) => {
-                  const val = e.target.value as "" | "Mr." | "Mrs." | "Ms.";
-                  setNameTitle(val);
-                  if (val === "Mr.") setGender("Male");
-                  else if (val === "Mrs." || val === "Ms.") setGender("Female");
+                onChange={(title, titleGender) => {
+                  setNameTitle(title);
+                  if (titleGender) setGender(titleGender);
                 }}
                 className="pharmacy-rx-search-input"
-                style={{ height: "42px", padding: "0 8px", borderRadius: "8px", border: "1px solid #cbd5e1", width: "78px", flexShrink: 0, boxSizing: "border-box", background: "#ffffff", color: "#1e293b", fontWeight: 600 }}
-              >
-                <option value="">Title</option>
-                <option value="Mr.">Mr.</option>
-                <option value="Mrs.">Mrs.</option>
-                <option value="Ms.">Ms.</option>
-              </select>
+                style={{ height: "42px", padding: "0 8px", borderRadius: "8px", border: "1px solid #cbd5e1", width: "90px", flexShrink: 0, boxSizing: "border-box", background: "#ffffff", color: "#1e293b", fontWeight: 600 }}
+              />
               <input
                 type="text"
                 value={firstName}

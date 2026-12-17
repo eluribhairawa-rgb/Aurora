@@ -102,6 +102,7 @@ from routers.lab_ot_accounts_hr import router as lab_ot_accounts_hr_router
 from routers.reports_exports import router as reports_exports_router
 from routers.patient_reach import router as patient_reach_router
 from routers.nursing import router as nursing_router
+from routers.name_titles import router as name_titles_router
 from routers.pre_bookings import router as pre_bookings_router
 from routers.branding import router as branding_router
 from routers.doctor_notes import router as doctor_notes_router
@@ -111,7 +112,7 @@ from routers.lab_billing import router as lab_billing_router
 
 from access_scope import patient_access_guard
 
-for r in (auth_router, platform_router):
+for r in (auth_router, platform_router, name_titles_router):
     app.include_router(r)
 # Data routers: a doctor-linked login can never reach another doctor's patient, even via direct API calls.
 for r in (

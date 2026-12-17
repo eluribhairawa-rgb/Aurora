@@ -8,6 +8,7 @@ import PhoneInput from "../components/PhoneInput";
 import PatientSearchPicker from "../components/PatientSearchPicker";
 import { formatPhone, toWhatsAppNumber, COUNTRY_CODE_RULES } from "../lib/phone";
 import { Modal } from "../components/ui";
+import TitleSelect, { splitTitle } from "../components/TitleSelect";
 
 type Props = {
   setNotice: Dispatch<SetStateAction<Notice | null>>;
@@ -23,23 +24,16 @@ export default function PreBookingPage({ setNotice, onNavigate }: Props) {
 
   // Tab 1 Form State
   const [selectedExistingPatient, setSelectedExistingPatient] = useState<Patient | null>(null);
-  const [nameTitle, setNameTitle] = useState<"" | "Mr." | "Ms." | "Mrs.">("");
+  const [nameTitle, setNameTitle] = useState("");
   const [patientName, setPatientName] = useState("");
 
   const applyExistingPatient = (p: Patient | null) => {
     setSelectedExistingPatient(p);
     if (!p) return;
     const rawFull = [p.name, (p as any).middle_name, p.last_name].filter(Boolean).join(" ").trim();
-    const titleMatch = rawFull.match(/^(Mr\.|Mrs\.|Ms\.|Mr|Mrs|Ms)\s+(.*)$/i);
-    if (titleMatch) {
-      const t = titleMatch[1].replace(/\.$/, "");
-      const norm = t.charAt(0).toUpperCase() + t.slice(1).toLowerCase() + ".";
-      setNameTitle((norm === "Mr." || norm === "Mrs." || norm === "Ms.") ? norm : "");
-      setPatientName(titleMatch[2].trim());
-    } else {
-      setNameTitle("");
-      setPatientName(rawFull);
-    }
+    const existing = splitTitle(rawFull);
+    setNameTitle(existing.title);
+    setPatientName(existing.name);
     const rawPhone = String(p.phone || "").replace(/\D/g, "");
     const cc = String((p as any).phone_country_code || "+91");
     setPhoneCountryCode(cc);
@@ -210,7 +204,7 @@ export default function PreBookingPage({ setNotice, onNavigate }: Props) {
 
     setIsSubmitting(true);
     try {
-      const cleanName = patientName.trim().replace(/^(Mr|Mrs|Ms)\.?\s+/i, "").trim();
+      const cleanName = nameTitle ? splitTitle(patientName).name : patientName.trim();
       const titledName = nameTitle ? `${nameTitle} ${cleanName}`.trim() : cleanName;
       const payload = {
         patient_id: selectedExistingPatient?.patient_id || undefined,
@@ -689,17 +683,14 @@ export default function PreBookingPage({ setNotice, onNavigate }: Props) {
                   Patient Name <span style={{ color: "#dc2626" }}>*</span>
                 </label>
                 <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
-                  <select
+                  <TitleSelect
                     value={nameTitle}
-                    aria-label="Title"
-                    onChange={(e) => {
-                      const val = e.target.value as "" | "Mr." | "Ms." | "Mrs.";
-                      setNameTitle(val);
-                      if (val === "Mr.") setGender("Male");
-                      else if (val === "Mrs." || val === "Ms.") setGender("Female");
+                    onChange={(title, titleGender) => {
+                      setNameTitle(title);
+                      if (titleGender) setGender(titleGender);
                     }}
                     style={{
-                      width: "78px",
+                      width: "90px",
                       flexShrink: 0,
                       height: "40px",
                       padding: "0 8px",
@@ -707,19 +698,11 @@ export default function PreBookingPage({ setNotice, onNavigate }: Props) {
                       border: "1.5px solid #cbd5e1",
                       fontSize: "14px",
                       fontWeight: 600,
-                      outline: "none",
                       boxSizing: "border-box",
                       backgroundColor: "#ffffff",
                       color: "#0f172a",
                     }}
-                    onFocus={(e) => (e.target.style.borderColor = "#0284c7")}
-                    onBlur={(e) => (e.target.style.borderColor = "#cbd5e1")}
-                  >
-                    <option value="">Title</option>
-                    <option value="Mr.">Mr.</option>
-                    <option value="Ms.">Ms.</option>
-                    <option value="Mrs.">Mrs.</option>
-                  </select>
+                  />
                   <input
                     type="text"
                     required
