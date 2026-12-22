@@ -590,6 +590,7 @@ export interface NavItem {
 }
 
 export interface Employee {
+  is_primary_admin?: boolean;
   username: string;
   employee_id: string;
   full_name?: string;

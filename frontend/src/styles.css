@@ -2146,6 +2146,11 @@ main {
   padding: 0.7rem;
   display: grid;
   gap: 0.22rem;
+  align-content: start; /* keep lines packed at the top when a sibling card is taller */
+}
+
+.detail-grid p {
+  margin: 0;
 }
 
 .detail-grid h4 {

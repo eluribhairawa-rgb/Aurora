@@ -124,7 +124,7 @@ export default function PrescriptionSheet(opts: PrescriptionSheetProps) {
                         key={idx}
                         style={{
                           fontSize: `${idx === 0 ? fontSizePt : Math.max(fontSizePt - 3, 9.5)}pt`,
-                          fontWeight: 800,
+                          fontWeight: docBrand?.title_bold === false ? 400 : 800,
                           color: "#000",
                           textTransform: "uppercase",
                           lineHeight: 1.25,
@@ -139,7 +139,7 @@ export default function PrescriptionSheet(opts: PrescriptionSheetProps) {
                     <div
                       style={{
                         fontSize: `${fontSizePt}pt`,
-                        fontWeight: 800,
+                        fontWeight: docBrand?.title_bold === false ? 400 : 800,
                         color: "#000",
                         textTransform: "uppercase",
                         lineHeight: 1.25,

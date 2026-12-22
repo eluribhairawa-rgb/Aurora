@@ -2,7 +2,7 @@ import { formatPhone, normalizeSearchQuery, splitStoredPhone } from "../lib/phon
 import PhoneInput from "../components/PhoneInput";
 import { useEffect, useState } from "react";
 import type { Dispatch, FormEvent, SetStateAction } from "react";
-import { FiChevronRight, FiSearch, FiUsers } from "react-icons/fi";
+import { FiChevronRight, FiEye, FiEyeOff, FiSearch, FiUsers } from "react-icons/fi";
 import StatCard from "../components/StatCard";
 import { Badge, Button, Checkbox, ConfirmDialog, Input, Label, Select, Table, TableCell, TableHead, TableRow, Tabs, TabsContent, TabsTrigger, Textarea } from "../components/ui";
 import { ALL_ASSIGNABLE_SUBMODULE_IDS, DEFAULT_MODULE_ACCESS, EMPTY_SIGNUP_FORM, MODULE_ACCESS_ITEMS, NAV_ITEMS, USER_TYPE_LABELS, USER_TYPE_OPTIONS } from "../lib/constants";
@@ -35,6 +35,8 @@ type EditForm = {
   doctor_name: string;
   user_type: SignupForm["user_type"];
   module_access: ModuleId[];
+  username: string;
+  new_password: string;
 };
 
 
@@ -244,6 +246,90 @@ function DoctorNameField({ id, value, doctors, onChange }: { id: string; value: 
   );
 }
 
+/** Password input with an eye button that shows / hides what is typed. */
+function PasswordInput({ value, onChange, placeholder, autoComplete, required }: { value: string; onChange: (v: string) => void; placeholder?: string; autoComplete?: string; required?: boolean }) {
+  const [visible, setVisible] = useState(false);
+  return (
+    <div style={{ position: "relative" }}>
+      <Input
+        type={visible ? "text" : "password"}
+        value={value}
+        placeholder={placeholder}
+        autoComplete={autoComplete}
+        required={required}
+        onChange={(e) => onChange(e.target.value)}
+        style={{ paddingRight: 42 }}
+      />
+      <button
+        type="button"
+        onClick={() => setVisible((v) => !v)}
+        aria-label={visible ? "Hide password" : "Show password"}
+        title={visible ? "Hide password" : "Show password"}
+        style={{ position: "absolute", right: 8, top: "50%", transform: "translateY(-50%)", background: "none", border: "none", cursor: "pointer", color: "#475569", display: "flex", padding: 4 }}
+      >
+        {visible ? <FiEyeOff size={18} /> : <FiEye size={18} />}
+      </button>
+    </div>
+  );
+}
+
+/** Super Admin only: reveals the employee's current password on demand (never loaded with the list). */
+function PasswordReveal({ employeeId, setNotice }: { employeeId: string; setNotice: Dispatch<SetStateAction<Notice | null>> }) {
+  const [value, setValue] = useState<string | null>(null);
+  const [shown, setShown] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const toggle = async () => {
+    if (shown) {
+      setShown(false);
+      setValue(null);
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await apiFetch<{ password: string | null }>(`/api/employees/${employeeId}/password`);
+      setValue(res.password || "");
+      setShown(true);
+    } catch (error) {
+      reportError(setNotice, error as { message?: string; status?: number });
+    } finally {
+      setLoading(false);
+    }
+  };
+  // Old accounts only have a one-way hash, so the only way to "see" a password is to set a new one now.
+  const resetAndShow = async () => {
+    if (!window.confirm("The old password cannot be read back. Set a new password for this employee and show it? They will be signed out and must log in with the new one.")) return;
+    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789@#$%";
+    const buf = new Uint32Array(12);
+    crypto.getRandomValues(buf);
+    const pw = Array.from(buf, (n) => chars[n % chars.length]).join("");
+    setLoading(true);
+    try {
+      await apiFetch(`/api/employees/${employeeId}`, { method: "PUT", body: JSON.stringify({ new_password: pw }) });
+      setValue(pw);
+      setShown(true);
+      setNotice({ type: "success", message: "New password set. Share it with the employee — they have been signed out." });
+    } catch (error) {
+      reportError(setNotice, error as { message?: string; status?: number });
+    } finally {
+      setLoading(false);
+    }
+  };
+  return (
+    <p>
+      Password:{" "}
+      {shown ? (value ? <strong style={{ fontFamily: "monospace" }}>{value}</strong> : <em>Not stored (older account)</em>) : "••••••••"}{" "}
+      <button type="button" onClick={() => void toggle()} disabled={loading} style={{ marginLeft: 6, padding: "1px 10px", borderRadius: 6, border: "1px solid #cbd5e1", background: "#fff", cursor: "pointer", fontSize: 12 }}>
+        {loading ? "..." : shown ? "Hide" : "Show"}
+      </button>
+      {shown && !value && (
+        <button type="button" onClick={() => void resetAndShow()} disabled={loading} style={{ marginLeft: 6, padding: "1px 10px", borderRadius: 6, border: "1px solid #1B3B5A", background: "#1B3B5A", color: "#fff", cursor: "pointer", fontSize: 12 }}>
+          Reset &amp; show new password
+        </button>
+      )}
+    </p>
+  );
+}
+
 export default function EmployeesPage({ setNotice, canWriteEmployees, isSuperAdmin = false }: Props) {
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [stats, setStats] = useState({ total: 0, active: 0, inactive: 0 });
@@ -368,7 +454,20 @@ export default function EmployeesPage({ setNotice, canWriteEmployees, isSuperAdm
       doctor_name: employee.doctor_name || "",
       user_type: employee.user_type || "normal",
       module_access: employee.module_access && employee.module_access.length > 0 ? employee.module_access : DEFAULT_MODULE_ACCESS,
+      username: employee.username || "",
+      new_password: "",
     });
+  };
+
+  const [showNewPassword, setShowNewPassword] = useState(false);
+
+  const generatePassword = () => {
+    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789@#$%";
+    const buf = new Uint32Array(12);
+    crypto.getRandomValues(buf);
+    const pw = Array.from(buf, (n) => chars[n % chars.length]).join("");
+    setEditForm((p) => ({ ...p, new_password: pw }));
+    setShowNewPassword(true);
   };
 
   const handleEditSave = async (employeeId: string) => {
@@ -377,7 +476,20 @@ export default function EmployeesPage({ setNotice, canWriteEmployees, isSuperAdm
       return;
     }
     try {
-      const payload = { ...editForm, ...staffPhoneFields(editForm.phone, editForm.emergency_contact), doctor_name: isDoctorRole(editForm.job_role) ? (editForm.doctor_name || "").trim() : "" };
+      const emp = employees.find((e) => e.employee_id === employeeId);
+      const credsEditable = isSuperAdmin && !emp?.is_primary_admin;
+      const { username: editedUsername, new_password: editedPassword, ...restForm } = editForm;
+      if (credsEditable && editedPassword && editedPassword.length < 8) {
+        setNotice({ type: "warning", message: "New password must be at least 8 characters long." });
+        return;
+      }
+      const credentials = credsEditable
+        ? {
+            ...(editedUsername && editedUsername.trim() !== emp?.username ? { username: editedUsername.trim() } : {}),
+            ...(editedPassword ? { new_password: editedPassword } : {}),
+          }
+        : {};
+      const payload = { ...restForm, ...credentials, ...staffPhoneFields(editForm.phone, editForm.emergency_contact), doctor_name: isDoctorRole(editForm.job_role) ? (editForm.doctor_name || "").trim() : "" };
       await apiFetch(`/api/employees/${employeeId}`, { method: "PUT", body: JSON.stringify(payload) });
       setNotice({ type: "success", message: "Employee updated successfully." });
       setEditingId(null);
@@ -456,6 +568,7 @@ export default function EmployeesPage({ setNotice, canWriteEmployees, isSuperAdm
                     <div>
                       <h4>Personal Information</h4>
                       <p>Username: {emp.username}</p>
+                      {isSuperAdmin && !emp.is_primary_admin && <PasswordReveal key={emp.employee_id} employeeId={emp.employee_id} setNotice={setNotice} />}
                       <p>Full Name: {emp.full_name || "-"}</p>
                       <p>Email: {emp.email || "-"}</p>
                       <p>Phone: {formatPhone(emp.phone_country_code, emp.phone) || emp.phone || "-"}</p>
@@ -483,6 +596,29 @@ export default function EmployeesPage({ setNotice, canWriteEmployees, isSuperAdm
                     <div className="panel">
                       <h4>Edit Employee Details</h4>
                       <form className="grid-form employee-grid-form" onSubmit={(e) => e.preventDefault()}>
+                        {isSuperAdmin && !emp.is_primary_admin && (
+                          <>
+                            <Label>
+                              Username<Input value={editForm.username || ""} autoComplete="off" onChange={(e) => setEditForm((p) => ({ ...p, username: e.target.value }))} />
+                              <PasswordReveal key={`edit-${emp.employee_id}`} employeeId={emp.employee_id} setNotice={setNotice} />
+                            </Label>
+                            <Label>
+                              New Password
+                              <div style={{ display: "flex", gap: 6 }}>
+                                <Input
+                                  type={showNewPassword ? "text" : "password"}
+                                  value={editForm.new_password || ""}
+                                  autoComplete="new-password"
+                                  placeholder="Leave blank to keep current"
+                                  onChange={(e) => setEditForm((p) => ({ ...p, new_password: e.target.value }))}
+                                />
+                                <Button type="button" variant="secondary" aria-label={showNewPassword ? "Hide password" : "Show password"} title={showNewPassword ? "Hide password" : "Show password"} onClick={() => setShowNewPassword((v) => !v)}>{showNewPassword ? <FiEyeOff size={18} /> : <FiEye size={18} />}</Button>
+                                <Button type="button" variant="secondary" onClick={generatePassword}>Generate</Button>
+                              </div>
+                              <span className="muted" style={{ fontSize: 11 }}>Older accounts become viewable after the employee next logs in, or immediately if you set a new password (Generate) and share it.</span>
+                            </Label>
+                          </>
+                        )}
                         <Label>Full Name<Input value={editForm.full_name || ""} onChange={(e) => setEditForm((p) => ({ ...p, full_name: e.target.value }))} /></Label>
                         <Label>Email<Input type="email" value={editForm.email || ""} onChange={(e) => setEditForm((p) => ({ ...p, email: e.target.value }))} /></Label>
                         <Label>
@@ -596,7 +732,7 @@ export default function EmployeesPage({ setNotice, canWriteEmployees, isSuperAdm
             <h4>Add New Employee</h4>
             <form className="grid-form employee-grid-form" onSubmit={handleAdd}>
               <Label>Username<Input value={form.username} onChange={(e) => setForm((p) => ({ ...p, username: e.target.value }))} required /></Label>
-              <Label>Password<Input type="password" value={form.password} onChange={(e) => setForm((p) => ({ ...p, password: e.target.value }))} required /></Label>
+              <Label>Password<PasswordInput value={form.password} autoComplete="new-password" required onChange={(v) => setForm((p) => ({ ...p, password: v }))} /></Label>
               <Label>Full Name<Input value={form.full_name} onChange={(e) => setForm((p) => ({ ...p, full_name: e.target.value }))} required /></Label>
               <Label>Email<Input type="email" value={form.email} onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))} /></Label>
               <Label>

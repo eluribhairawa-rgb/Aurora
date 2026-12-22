@@ -337,9 +337,10 @@ export async function generateClientPdf(
             const fontPx = (customPt && customPt >= 6 && customPt <= 36)
               ? Math.round(customPt * 1.333)
               : (maxLineLen <= 20 ? 24 : maxLineLen <= 32 ? 20 : maxLineLen <= 48 ? 17 : maxLineLen <= 65 ? 15 : 13);
+            const titleWeight = b.title_bold === false ? 400 : 800;
             const titleContent = lines.length > 1
-              ? lines.map((l, idx) => `<div style="font-size: ${idx === 0 ? fontPx : Math.max(fontPx - 4, 12)}px; font-weight: 800; color: #000; text-transform: uppercase; line-height: 1.25;">${escapeBrandText(l)}</div>`).join("")
-              : `<div style="font-size: ${fontPx}px; font-weight: 800; color: #000; text-transform: uppercase; line-height: 1.25;">${escapeBrandText(titleText)}</div>`;
+              ? lines.map((l, idx) => `<div style="font-size: ${idx === 0 ? fontPx : Math.max(fontPx - 4, 12)}px; font-weight: ${titleWeight}; color: #000; text-transform: uppercase; line-height: 1.25;">${escapeBrandText(l)}</div>`).join("")
+              : `<div style="font-size: ${fontPx}px; font-weight: ${titleWeight}; color: #000; text-transform: uppercase; line-height: 1.25;">${escapeBrandText(titleText)}</div>`;
             const px = (mm: number) => Math.round(mm * 3.7795 * 1.6);
             const titleAlign = b.title_alignment || "center";
             const titleFlexAlign = titleAlign === "left" ? "flex-start" : titleAlign === "right" ? "flex-end" : "center";

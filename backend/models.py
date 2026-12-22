@@ -2061,6 +2061,7 @@ class Users(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     username: Mapped[str] = mapped_column(Text, nullable=False)
     password_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    password_enc: Mapped[Optional[str]] = mapped_column(Text)
     role: Mapped[str] = mapped_column(Text, nullable=False)
     access_role: Mapped[Optional[str]] = mapped_column(Text, server_default=text("'receptionist'::text"))
     user_type: Mapped[Optional[str]] = mapped_column(Text, server_default=text("'normal'::text"))

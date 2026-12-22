@@ -8,6 +8,7 @@ import { fullPatientName, lookupPatientByUhid, normalizeUhidLookup } from "../li
 import type { Appointment, DoctorSchedule, Notice, OpSummary } from "../types";
 import { PRINT_BRAND_HEADER_DATA_URI } from "../lib/printBrand";
 import { printViaIframe } from "../lib/printViaIframe";
+import ConfirmDetailsModal from "../components/ConfirmDetailsModal";
 import AddLabTestsPage from "./AddLabTestsPage";
 import AddServicesPage from "./AddServicesPage";
 
@@ -288,6 +289,8 @@ export default function OpPage({ setNotice, canEdit }: Props) {
     }
   };
 
+  const [confirmScheduleOpen, setConfirmScheduleOpen] = useState(false);
+
   const handleScheduleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!scheduleForm.department.trim()) {
@@ -298,6 +301,11 @@ export default function OpPage({ setNotice, canEdit }: Props) {
       setNotice({ type: "error", message: "Please select a doctor." });
       return;
     }
+    // The doctor is only saved (added or updated) after the user has reviewed the details.
+    setConfirmScheduleOpen(true);
+  };
+
+  const saveSchedule = async () => {
     setSavingSchedule(true);
     try {
       const scheduleId = Number(scheduleForm.id);
@@ -319,6 +327,7 @@ export default function OpPage({ setNotice, canEdit }: Props) {
         }),
       });
       setScheduleForm({ ...DEFAULT_SCHEDULE_FORM, schedule_date: "" });
+      setConfirmScheduleOpen(false);
       setNotice({ type: "success", message: scheduleId ? "Doctor schedule updated." : "Doctor schedule added." });
       await loadOpDesk(selectedDate, selectedDoctor);
       await refreshDoctors();
@@ -730,6 +739,22 @@ export default function OpPage({ setNotice, canEdit }: Props) {
               {savingSchedule ? "Saving..." : scheduleForm.id ? "Update" : "Add"}
             </Button>
           </form>
+          <ConfirmDetailsModal
+            open={confirmScheduleOpen}
+            title={scheduleForm.id ? "Confirm doctor update" : "Confirm new doctor"}
+            confirmLabel={scheduleForm.id ? "Confirm & Update" : "Confirm & Save"}
+            busy={savingSchedule}
+            details={[
+              ["Doctor", scheduleForm.doctor_name.trim()],
+              ["Department", scheduleForm.department.trim()],
+              ["Consultation fee", scheduleForm.consultation_fee ? `₹${scheduleForm.consultation_fee}` : "-"],
+              ["Review fee", scheduleForm.review_fee ? `₹${scheduleForm.review_fee}` : "-"],
+              ["Validity (days)", scheduleForm.consultation_validity_days || "-"],
+              ["Status", scheduleForm.status],
+            ]}
+            onConfirm={() => void saveSchedule()}
+            onCancel={() => setConfirmScheduleOpen(false)}
+          />
           <datalist id="op-doctor-suggestions">
             {filteredDoctorsForDept.map((doctor) => (
               <option key={doctor.doctor_name} value={doctor.doctor_name} />

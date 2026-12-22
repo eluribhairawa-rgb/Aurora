@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { apiFetch, reportError } from "../lib/api";
 import type { Notice } from "../types";
+import ConfirmDetailsModal from "../components/ConfirmDetailsModal";
 
 export type CatalogueMode = "lab-tests" | "services";
 
@@ -67,8 +68,10 @@ export default function CatalogueSetupPage({ mode, setNotice, canEdit }: Props) 
     setActive(true);
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const [confirmOpen, setConfirmOpen] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent | null, confirmed = false) => {
+    e?.preventDefault();
     if (!canEdit) return;
     if (!name.trim()) {
       setNotice({ type: "warning", message: `${isLab ? "Test" : "Service"} name is required.` });
@@ -77,6 +80,11 @@ export default function CatalogueSetupPage({ mode, setNotice, canEdit }: Props) 
     const parsedRate = Number(rate || 0);
     if (isNaN(parsedRate) || parsedRate < 0) {
       setNotice({ type: "warning", message: "Enter a valid non-negative rate." });
+      return;
+    }
+    // The item is only saved (added or updated) after the user has reviewed the details.
+    if (!confirmed) {
+      setConfirmOpen(true);
       return;
     }
     setSaving(true);
@@ -103,6 +111,7 @@ export default function CatalogueSetupPage({ mode, setNotice, canEdit }: Props) 
         });
         setNotice({ type: "success", message: `${name.trim()} added.` });
       }
+      setConfirmOpen(false);
       resetForm();
       await loadItems();
     } catch (err) {
@@ -272,6 +281,22 @@ export default function CatalogueSetupPage({ mode, setNotice, canEdit }: Props) 
           </div>
         </form>
       )}
+      <ConfirmDetailsModal
+        open={confirmOpen}
+        title={editingId != null ? (isLab ? "Confirm lab test update" : "Confirm service update") : (isLab ? "Confirm new lab test" : "Confirm new service")}
+        confirmLabel={editingId != null ? "Confirm & Update" : "Confirm & Save"}
+        busy={saving}
+        details={[
+          [isLab ? "Test name" : "Service name", name.trim()],
+          ["Rate", `₹${rate || 0}`],
+          ...(isLab ? [] : [["Service type", serviceType] as [string, string]]),
+          ["Department", department.trim()],
+          ...(isLab ? [["Specimen type", specimenType.trim()] as [string, string], ["Turnaround time", turnaroundTime.trim()] as [string, string]] : []),
+          ["Active", active ? "Yes" : "No"],
+        ]}
+        onConfirm={() => void handleSubmit(null, true)}
+        onCancel={() => setConfirmOpen(false)}
+      />
 
       <div style={{ background: "#fff", border: "1px solid #e2e8f0", borderRadius: 12, padding: 20 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: 14, flexWrap: "wrap" }}>

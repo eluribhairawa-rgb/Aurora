@@ -105,9 +105,10 @@ function buildBrandRowHtml(): string {
   const fontSizePt = (customPt && customPt >= 6 && customPt <= 36)
     ? customPt
     : (maxLineLen <= 20 ? 18 : maxLineLen <= 32 ? 15.5 : maxLineLen <= 48 ? 13.5 : maxLineLen <= 65 ? 11.5 : 10);
+  const titleWeight = b.title_bold === false ? 400 : 800;
   const titleContent = lines.length > 1
-    ? lines.map((l, idx) => `<div style="font: 800 ${idx === 0 ? fontSizePt : Math.max(fontSizePt - 3, 9.5)}pt Arial, Helvetica, sans-serif; color: #000; text-transform: uppercase; line-height: 1.25; letter-spacing: -0.2px;">${escapeBrandText(l)}</div>`).join("")
-    : `<div style="font: 800 ${fontSizePt}pt Arial, Helvetica, sans-serif; color: #000; text-transform: uppercase; line-height: 1.25; letter-spacing: -0.2px;">${escapeBrandText(titleText)}</div>`;
+    ? lines.map((l, idx) => `<div style="font: ${titleWeight} ${idx === 0 ? fontSizePt : Math.max(fontSizePt - 3, 9.5)}pt Arial, Helvetica, sans-serif; color: #000; text-transform: uppercase; line-height: 1.25; letter-spacing: -0.2px;">${escapeBrandText(l)}</div>`).join("")
+    : `<div style="font: ${titleWeight} ${fontSizePt}pt Arial, Helvetica, sans-serif; color: #000; text-transform: uppercase; line-height: 1.25; letter-spacing: -0.2px;">${escapeBrandText(titleText)}</div>`;
   const titleAlign = b.title_alignment || "center";
   const titleFlexAlign = titleAlign === "left" ? "flex-start" : titleAlign === "right" ? "flex-end" : "center";
   const titleOx = b.title_offset_x_mm ?? 0;

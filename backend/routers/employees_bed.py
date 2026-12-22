@@ -7,17 +7,28 @@ from access_scope import patient_scope, filter_rows
 from common import rows_to_dicts, row_to_dict, validate_required_fields, log_audit_event, client_ip
 import legacy_queries as lq
 import legacy_sql
+import os
 import security
+from models import Sessions, Users
 
 router = APIRouter(prefix="/api", tags=["employees-bed"])
 
 
 # ------------------------------------------------------------- employees --
 
+def _is_primary_admin(username) -> bool:
+    """The main super admin account (DEFAULT_ADMIN_USERNAME): its login can never be changed here."""
+    main = (os.getenv("DEFAULT_ADMIN_USERNAME") or "").strip().lower()
+    return bool(main) and str(username or "").strip().lower() == main
+
+
 @router.get("/employees")
 def employees_list(db: Session = Depends(get_db), user: dict = Depends(require_permissions("admin.users.read")),
                     hospital_id: int = Depends(current_hospital_id)):
-    return {"employees": rows_to_dicts(lq.get_all_employees(db, hospital_id=hospital_id))}
+    rows = rows_to_dicts(lq.get_all_employees(db, hospital_id=hospital_id))
+    for r in rows:
+        r["is_primary_admin"] = _is_primary_admin(r.get("username"))
+    return {"employees": rows}
 
 
 @router.post("/employees")
@@ -53,14 +64,66 @@ def employees_get(employee_id: str, db: Session = Depends(get_db), user: dict = 
 
 
 @router.put("/employees/{employee_id}")
-def employees_update(employee_id: str, payload: dict = Body(...), db: Session = Depends(get_db),
+def employees_update(employee_id: str, request: Request, payload: dict = Body(...), db: Session = Depends(get_db),
                       user: dict = Depends(require_permissions("admin.users.update")), hospital_id: int = Depends(current_hospital_id)):
     phones, phone_error = security.normalize_user_phones(payload, partial=True)
     if phone_error:
         raise HTTPException(status_code=400, detail=phone_error)
-    if not lq.update_employee(db, employee_id, {**payload, **phones}, hospital_id=hospital_id):
+    new_username = str(payload.get("username") or "").strip()
+    new_password = str(payload.get("new_password") or "")
+    target_row = None
+    wants_credentials = bool(new_username or new_password)
+    if wants_credentials:
+        if (user.get("user_type") or "").strip().lower() != "super_admin":
+            raise HTTPException(status_code=403, detail="Only a Super Admin can change a username or password.")
+        target_row = db.query(Users).filter(Users.employee_id == employee_id, Users.hospital_id == hospital_id).first()
+        if not target_row:
+            raise HTTPException(status_code=404, detail="Employee not found")
+        if _is_primary_admin(target_row.username):
+            raise HTTPException(status_code=403, detail="The main Super Admin's username and password cannot be changed.")
+        if new_username and new_username != target_row.username:
+            if len(new_username) < 3 or len(new_username) > 60 or any(c.isspace() for c in new_username):
+                raise HTTPException(status_code=400, detail="Username must be 3-60 characters with no spaces.")
+            if db.query(Users).filter(Users.username == new_username, Users.id != target_row.id).first():
+                raise HTTPException(status_code=400, detail="Username already exists.")
+        if new_password:
+            pw_error = security.validate_password(new_password)
+            if pw_error:
+                raise HTTPException(status_code=400, detail=pw_error)
+    safe = {k: v for k, v in payload.items() if k not in ("username", "new_password", "password", "password_hash")}
+    if not lq.update_employee(db, employee_id, {**safe, **phones}, hospital_id=hospital_id):
         raise HTTPException(status_code=404, detail="Employee not found")
+    if wants_credentials:
+        changed = []
+        if new_username and new_username != target_row.username:
+            target_row.username = new_username
+            changed.append("username")
+        if new_password:
+            target_row.password_hash = security.hash_password(new_password)
+            target_row.password_enc = security.encrypt_password(new_password)
+            changed.append("password")
+        if changed:
+            # Sign the employee out everywhere so the new login details take effect.
+            db.query(Sessions).filter(Sessions.user_id == target_row.id, Sessions.hospital_id == hospital_id).delete()
+            log_audit_event(db, user, client_ip(request), "update", "employee_credentials", employee_id, {"changed": changed})
+        db.commit()
     return {"status": "ok"}
+
+
+@router.get("/employees/{employee_id}/password")
+def employees_view_password(employee_id: str, request: Request, db: Session = Depends(get_db),
+                            user: dict = Depends(require_permissions("admin.users.read")), hospital_id: int = Depends(current_hospital_id)):
+    """Super Admin only (regular Admins are refused). The main Super Admin's password is never shown."""
+    if (user.get("user_type") or "").strip().lower() != "super_admin":
+        raise HTTPException(status_code=403, detail="Only a Super Admin can view passwords.")
+    target = db.query(Users).filter(Users.employee_id == employee_id, Users.hospital_id == hospital_id).first()
+    if not target:
+        raise HTTPException(status_code=404, detail="Employee not found")
+    if _is_primary_admin(target.username):
+        raise HTTPException(status_code=403, detail="The main Super Admin's password cannot be viewed.")
+    log_audit_event(db, user, client_ip(request), "view", "employee_password", employee_id, {})
+    db.commit()
+    return {"password": security.decrypt_password(target.password_enc)}
 
 
 @router.delete("/employees/{employee_id}")

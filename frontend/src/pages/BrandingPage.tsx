@@ -19,6 +19,7 @@ export default function BrandingPage({ setNotice }: Props) {
   const [title, setTitle] = useState("");
   const [titleFontSize, setTitleFontSize] = useState("");
   const [titleAlignment, setTitleAlignment] = useState<Alignment>("center");
+  const [titleBold, setTitleBold] = useState(true);
   const [titleOffsetX, setTitleOffsetX] = useState("0");
   const [titleOffsetY, setTitleOffsetY] = useState("0");
   const [footerText, setFooterText] = useState("");
@@ -41,6 +42,7 @@ export default function BrandingPage({ setNotice }: Props) {
     setTitle(data.hospital_title || "");
     setTitleFontSize(data.title_font_size_pt != null ? String(data.title_font_size_pt) : "");
     setTitleAlignment(data.title_alignment || "center");
+    setTitleBold(data.title_bold !== false);
     setTitleOffsetX(String(data.title_offset_x_mm ?? 0));
     setTitleOffsetY(String(data.title_offset_y_mm ?? 0));
     setFooterText(data.footer_text || "");
@@ -103,6 +105,7 @@ export default function BrandingPage({ setNotice }: Props) {
           hospital_title: title,
           title_font_size_pt: customPt != null && !isNaN(customPt) ? customPt : null,
           title_alignment: titleAlignment,
+          title_bold: titleBold,
           title_offset_x_mm: Number(titleOffsetX) || 0,
           title_offset_y_mm: Number(titleOffsetY) || 0,
           footer_text: footerText,
@@ -131,7 +134,7 @@ export default function BrandingPage({ setNotice }: Props) {
       await apiFetch("/api/branding/footer", { method: "DELETE" });
       const data = await apiFetch<BrandingConfig>("/api/branding", {
         method: "PUT",
-        body: JSON.stringify({ hospital_title: "", title_font_size_pt: null, title_alignment: "center", title_offset_x_mm: 0, title_offset_y_mm: 0, footer_text: "", logo_alignment: "left", logo_offset_x_mm: 0, logo_offset_y_mm: 0, auto_fit_scaling: true }),
+        body: JSON.stringify({ hospital_title: "", title_font_size_pt: null, title_alignment: "center", title_bold: true, title_offset_x_mm: 0, title_offset_y_mm: 0, footer_text: "", logo_alignment: "left", logo_offset_x_mm: 0, logo_offset_y_mm: 0, auto_fit_scaling: true }),
       });
       hydrate(data);
       applyBranding(null);
@@ -187,7 +190,7 @@ export default function BrandingPage({ setNotice }: Props) {
         <div
           key={idx}
           style={{
-            font: `800 ${idx === 0 ? titleFontSizePt : Math.max(titleFontSizePt - 3, 9.5)}pt Arial, sans-serif`,
+            font: `${titleBold ? 800 : 400} ${idx === 0 ? titleFontSizePt : Math.max(titleFontSizePt - 3, 9.5)}pt Arial, sans-serif`,
             color: "#000",
             textTransform: "uppercase",
             lineHeight: 1.25,
@@ -224,7 +227,7 @@ export default function BrandingPage({ setNotice }: Props) {
     ro.observe(sheet);
     ro.observe(content);
     return () => ro.disconnect();
-  }, [cfg, title, titleFontSize, titleAlignment, titleOffsetX, titleOffsetY, footerText, alignment, offsetX, offsetY, autoFit]);
+  }, [cfg, title, titleFontSize, titleAlignment, titleBold, titleOffsetX, titleOffsetY, footerText, alignment, offsetX, offsetY, autoFit]);
 
   if (!cfg) {
     return <div className="panel"><p className="muted">{error || "Loading branding settings…"}</p></div>;
@@ -301,6 +304,16 @@ export default function BrandingPage({ setNotice }: Props) {
                   </Button>
                 ))}
               </div>
+            </div>
+          </div>
+
+          <div style={{ marginTop: 14 }}>
+            <label className="muted" style={{ fontSize: 12, display: "block", marginBottom: 6 }}>Text style</label>
+            <div className="branding-seg" role="group" aria-label="Hospital title text style">
+              {([[false, "Normal"], [true, "Bold"]] as const).map(([v, label]) => (
+                <Button key={label} type="button" size="sm" variant={titleBold === v ? "primary" : "secondary"}
+                  aria-pressed={titleBold === v} onClick={() => setTitleBold(v)}>{label}</Button>
+              ))}
             </div>
           </div>
 

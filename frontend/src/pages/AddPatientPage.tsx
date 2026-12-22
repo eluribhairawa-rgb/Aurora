@@ -630,6 +630,16 @@ export default function AddPatientPage({ setNotice, onNavigate, onCreate, canEdi
         return null;
       }
     }
+    if (visitType !== "Emergency") {
+      if (!dob.trim() && !String(age).trim()) {
+        setNotice({ type: "warning", message: "Age is required (enter the age or select the date of birth)." });
+        return null;
+      }
+      if (!address.trim()) {
+        setNotice({ type: "warning", message: "Address / Area is required." });
+        return null;
+      }
+    }
     const cleanPrimaryPhone = primaryPhone.replace(/\D/g, "");
     const primaryCodeMatch = primaryCountryCode.match(/\+\d+/)?.[0] || "+91";
     if (!cleanPrimaryPhone) {
@@ -794,6 +804,10 @@ export default function AddPatientPage({ setNotice, onNavigate, onCreate, canEdi
           type: "success",
           message: `Patient ${fullName} registered with UHID: ${createdPatientId}! You can now select a doctor and book an appointment in Step 3 below.`,
         });
+        // Bring "3. OP Appointment & Doctor Consultation" into view once the page has re-rendered.
+        window.setTimeout(() => {
+          document.getElementById("section-3-consultation")?.scrollIntoView({ behavior: "smooth", block: "start" });
+        }, 150);
         return createdPatientId;
       }
 
@@ -2579,7 +2593,7 @@ export default function AddPatientPage({ setNotice, onNavigate, onCreate, canEdi
         <div className="resp-grid-2" style={{ marginBottom: "18px" }}>
           <div>
             <label style={{ fontSize: "12.5px", fontWeight: 600, color: "#334155", display: "block", marginBottom: "6px" }}>
-              Age {dob ? "(Auto-calculated from DOB)" : "(optional)"}
+              Age {visitType !== "Emergency" && <span style={{ color: "#ef4444" }}>*</span>} {dob ? "(Auto-calculated from DOB)" : ""}
             </label>
             <input
               type="text"
@@ -2712,13 +2726,13 @@ export default function AddPatientPage({ setNotice, onNavigate, onCreate, canEdi
 
           <div>
             <label style={{ fontSize: "12.5px", fontWeight: 600, color: "#334155", display: "block", marginBottom: "6px" }}>
-              Address / Area (optional)
+              Address / Area {visitType !== "Emergency" && <span style={{ color: "#ef4444" }}>*</span>}
             </label>
             <input
               type="text"
               value={address}
               onChange={(e) => setAddress(e.target.value)}
-              placeholder="Enter address (optional)"
+              placeholder="Enter address"
               className="pharmacy-rx-search-input"
               style={{ height: "42px", padding: "0 14px", borderRadius: "8px", border: "1px solid #cbd5e1", width: "100%", boxSizing: "border-box" }}
             />

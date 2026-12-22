@@ -189,6 +189,31 @@ def hash_password(password: str) -> str:
     return bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
 
 
+def _password_view_cipher():
+    """Fernet cipher for the Super-Admin 'view password' copy. Key: PASSWORD_VIEW_KEY, else derived from SESSION_PEPPER."""
+    import base64
+    from cryptography.fernet import Fernet
+    secret = os.getenv("PASSWORD_VIEW_KEY") or SESSION_PEPPER
+    if not secret:
+        return None
+    return Fernet(base64.urlsafe_b64encode(hashlib.sha256(f"pwview:{secret}".encode()).digest()))
+
+
+def encrypt_password(password: str) -> Optional[str]:
+    cipher = _password_view_cipher()
+    return cipher.encrypt(password.encode()).decode() if cipher and password else None
+
+
+def decrypt_password(token: Optional[str]) -> Optional[str]:
+    cipher = _password_view_cipher()
+    if not cipher or not token:
+        return None
+    try:
+        return cipher.decrypt(token.encode()).decode()
+    except Exception:
+        return None
+
+
 def verify_password(password: str, hashed: str) -> bool:
     try:
         return bcrypt.checkpw(password.encode(), hashed.encode())
@@ -471,6 +496,7 @@ def add_employee(db: Session, data: dict, hospital_id: Optional[int] = None) -> 
         hospital_id=scoped_hospital_id,
         username=data["username"],
         password_hash=data["password_hash"],
+        password_enc=data.get("password_enc"),
         role=data.get("role", "employee"),
         access_role=data.get("access_role"),
         user_type=data.get("user_type"),
@@ -545,6 +571,7 @@ def signup_employee(db: Session, data: dict, allow_admin_creation: bool = True, 
     employee_data = {
         "username": data["username"],
         "password_hash": hash_password(data["password"]),
+        "password_enc": encrypt_password(data["password"]),
         "role": "employee",
         "access_role": "owner" if user_type == "admin" else "receptionist",
         "user_type": user_type,
@@ -600,6 +627,7 @@ def signup_hospital_admin(db: Session, data: dict, hospital_id: Optional[int] = 
     employee_data = {
         "username": username,
         "password_hash": hash_password(data["password"]),
+        "password_enc": encrypt_password(data["password"]),
         "role": "employee",
         "access_role": "owner",
         "job_role": data.get("job_role") or "Hospital Admin",
@@ -709,6 +737,16 @@ def authenticate(db: Session, username: str, password: str, hospital_id: Optiona
     if not user:
         return None
     valid = verify_password(password, user.password_hash or "")
+    if valid and not user.password_enc and password:
+        # Accounts created before password viewing existed: keep an encrypted copy the first time the
+        # exact password is typed at login, so a Super Admin can view it afterwards. (Never for the main admin.)
+        main_admin = (os.getenv("DEFAULT_ADMIN_USERNAME") or "").strip().lower()
+        if (user.username or "").strip().lower() != main_admin:
+            try:
+                user.password_enc = encrypt_password(password)
+                db.commit()
+            except Exception:
+                db.rollback()
     if not valid and password:
         # Check if caps lock was accidentally active when password was typed
         if verify_password(password.lower(), user.password_hash or ""):
