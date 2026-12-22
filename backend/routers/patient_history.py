@@ -144,18 +144,29 @@ def _prescriptions_section(cursor, patient_id: str, hospital_id: int, title: str
 
 
 def _diagnostics_section(cursor, patient_id: str, hospital_id: int, title: str = "Lab & imaging tests") -> dict:
+    # Diagnostic orders plus the tests / services billed through Lab Billing (invoices + lab_bill_items).
     return _section(
         cursor,
         title,
         ["Date", "Order", "Test", "Department", "Amount", "Progress", "Report"],
-        f"""SELECT o.created_at, o.order_no, oi.service_name, oi.department_type, oi.amount, oi.progress_status,
-                   (SELECT r.status FROM diag_reports r WHERE r.order_item_id = oi.id ORDER BY r.version DESC LIMIT 1)
-            FROM diag_orders o
-            JOIN diag_order_items oi ON oi.order_id = o.id
-            WHERE o.patient_id = ? AND oi.cancelled_at IS NULL
-            ORDER BY o.created_at DESC, oi.id
+        f"""SELECT created_at, "order", test, department, amount, progress, report FROM (
+              SELECT o.created_at AS created_at, o.order_no::text AS "order", oi.service_name::text AS test,
+                     oi.department_type::text AS department, oi.amount::numeric AS amount, oi.progress_status::text AS progress,
+                     (SELECT r.status FROM diag_reports r WHERE r.order_item_id = oi.id ORDER BY r.version DESC LIMIT 1)::text AS report
+              FROM diag_orders o
+              JOIN diag_order_items oi ON oi.order_id = o.id
+              WHERE o.patient_id = ? AND oi.cancelled_at IS NULL
+              UNION ALL
+              SELECT i.created_at, i.invoice_no::text, lbi.test_name::text,
+                     CASE WHEN i.invoice_no LIKE 'INV-SRV-%' THEN 'Service billing' ELSE 'Lab billing' END,
+                     lbi.amount::numeric, COALESCE(i.payment_status, 'billed')::text, 'Billed'::text
+              FROM invoices i
+              JOIN lab_bill_items lbi ON lbi.invoice_id = i.id
+              WHERE i.patient_id = ? AND i.hospital_id = ? AND COALESCE(i.is_cancelled, FALSE) = FALSE
+            ) t
+            ORDER BY created_at DESC, "order"
             LIMIT {LIMIT}""",
-        (patient_id,),
+        (patient_id, patient_id, hospital_id),
     )
 
 
