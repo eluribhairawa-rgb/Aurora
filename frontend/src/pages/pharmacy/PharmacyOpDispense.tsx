@@ -1237,13 +1237,14 @@ export default function PharmacyOpDispense({ setNotice, onNavigate, canEdit = fa
   };
 
   // OP Dispense History -- daily list of OP counter sales
-  const loadDispenseHistory = async () => {
+  const loadDispenseHistory = async (dateOverride?: string) => {
     setLoadingHistory(true);
     try {
       const params = new URLSearchParams({ billing_type: "CASH_OPD" });
-      if (historyDate) {
-        params.set("from_date", historyDate);
-        params.set("to_date", historyDate);
+      const day = dateOverride ?? historyDate;
+      if (day) {
+        params.set("from_date", day);
+        params.set("to_date", day);
       }
       if (historySearch.trim()) params.set("q", historySearch.trim());
       const res = await apiFetch<{ sales?: any[] }>(`/api/pharmacy/sales?${params.toString()}`);
@@ -1290,6 +1291,12 @@ export default function PharmacyOpDispense({ setNotice, onNavigate, canEdit = fa
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab]);
+
+  // Picking another day refreshes the list straight away (no need to press Search).
+  useEffect(() => {
+    if (historyLoaded) void loadDispenseHistory();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [historyDate]);
 
   return (
     <div className="pharmacy-theme-page" style={{ padding: "1.5rem", maxWidth: "1400px", margin: "0 auto" }}>
@@ -3073,9 +3080,11 @@ export default function PharmacyOpDispense({ setNotice, onNavigate, canEdit = fa
       <PharmacyBillEditModal
         invoiceId={editInvoiceId}
         onClose={() => setEditInvoiceId(null)}
-        onSaved={() => {
+        onSaved={(newDate?: string) => {
           void loadDues();
-          if (historyLoaded) void loadDispenseHistory();
+          // Follow the bill to the date it was saved under so it stays visible.
+          if (newDate && newDate !== historyDate) setHistoryDate(newDate);
+          else if (historyLoaded) void loadDispenseHistory();
         }}
         setNotice={setNotice}
       />

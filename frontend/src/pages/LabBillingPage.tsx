@@ -426,7 +426,9 @@ export default function LabBillingPage({ setNotice, onNavigate, canWrite, canEdi
         message: `Bill ${updated.invoice_no} updated · ${money(updated.total_amount)} billed · ${money(updated.paid_amount)} paid${updated.due_amount > 0 ? ` · ${money(updated.due_amount)} due` : ""}. Revenue dashboard has been adjusted.`,
       });
       setEditBill(null);
-      void loadBills();
+      // Follow the bill to the date it was saved under so it stays visible in the list.
+      if (editDate && editDate !== listDate && !(patientOnly && patient)) setListDate(editDate);
+      else void loadBills();
       if (andPrint) printLabBill(updated, mode);
     } catch (error) {
       reportError(setNotice, error as { message?: string; status?: number }, `Unable to update the ${isServices ? "service" : "lab"} bill.`);

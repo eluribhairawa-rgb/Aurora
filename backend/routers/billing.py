@@ -16,6 +16,7 @@ from common import (
 import legacy_queries as lq
 import legacy_sql
 import billing_integrity as bi
+from bill_dates import move_invoice_date
 
 router = APIRouter(prefix="/api/billing", tags=["billing"])
 
@@ -361,10 +362,8 @@ def billing_invoice_change_date(invoice_id: int, request: Request, payload: dict
             raise HTTPException(status_code=400, detail="Cancelled bills cannot be edited.")
         old_date = str(inv["created_at"])[:10]
         d = new_date.isoformat()
-        cur.execute("UPDATE invoices SET created_at = CAST(? AS date) + CAST(created_at AS time), updated_at = CURRENT_TIMESTAMP WHERE id = ?", (d, int(invoice_id)))
-        cur.execute("UPDATE invoice_payments SET created_at = CAST(? AS date) + CAST(created_at AS time) WHERE invoice_id = ?", (d, int(invoice_id)))
-        cur.execute("UPDATE pharmacy_sales SET sold_at = CAST(? AS date) + CAST(sold_at AS time) WHERE invoice_id = ?", (d, int(invoice_id)))
-        cur.execute("UPDATE diagnostics SET created_at = CAST(? AS date) + CAST(created_at AS time) WHERE invoice_no = ?", (d, inv["invoice_no"]))
+        move_invoice_date(cur, invoice_id, inv["invoice_no"], new_date)
+        cur.execute("UPDATE invoices SET updated_at = CURRENT_TIMESTAMP WHERE id = ?", (int(invoice_id),))
         conn.commit()
     log_audit_event(db, user, client_ip(request), "update", "billing_invoices", str(invoice_id),
                     {"invoice_no": inv["invoice_no"], "patient_id": inv["patient_id"], "old_date": old_date, "new_date": d})

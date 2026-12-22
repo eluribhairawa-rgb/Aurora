@@ -679,7 +679,8 @@ def pharmacy_invoice_update(
         )
 
         if date_changed:
-            cur.execute("UPDATE invoices SET created_at = ? WHERE id = ?", (payment_ts, int(invoice_id)))
+            from bill_dates import move_invoice_date
+            move_invoice_date(cur, invoice_id, invoice_no, new_date)
 
         # 4. Record revision in bill_revisions so Revenue Dashboard displays what changed and for which patient
         old_items_json = json.dumps([

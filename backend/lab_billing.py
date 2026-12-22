@@ -11,6 +11,7 @@ from datetime import datetime
 import json
 
 import legacy_queries as lq
+from bill_dates import move_invoice_date
 from legacy_sql import get_connection
 
 PAYMENT_MODES = ("cash", "upi", "card", "bank")
@@ -269,9 +270,7 @@ def update_lab_bill(db, invoice_id, payload, username, hospital_id):
         )
 
         if date_changed:
-            cursor.execute("UPDATE invoices SET created_at = ? WHERE id = ?", (payment_ts, int(invoice_id)))
-            if not is_services:
-                cursor.execute("UPDATE diagnostics SET created_at = ? WHERE invoice_no = ?", (payment_ts, invoice_no))
+            move_invoice_date(cursor, invoice_id, invoice_no, new_date)
 
         # 4. Keep legacy diagnostics summary row in sync for LAB bills
         if not is_services:

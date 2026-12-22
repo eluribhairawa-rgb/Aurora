@@ -7,7 +7,7 @@ import { Button, Modal } from "./ui";
 type Props = {
   invoiceId: number | null;
   onClose: () => void;
-  onSaved: () => void;
+  onSaved: (newDate?: string) => void;
   setNotice: Dispatch<SetStateAction<Notice | null>>;
 };
 
@@ -202,7 +202,7 @@ export default function PharmacyBillEditModal({ invoiceId, onClose, onSaved, set
         type: "success",
         message: `Pharmacy bill ${res.invoice.invoice_no} updated · ${money(res.invoice.total_amount)} billed · ${money(res.invoice.paid_amount)} paid. Revenue dashboard has been adjusted.`,
       });
-      onSaved();
+      onSaved(billDate || undefined);
       onClose();
     } catch (err) {
       reportError(setNotice, err as { message?: string; status?: number }, "Unable to update pharmacy bill.");
@@ -490,27 +490,28 @@ export default function PharmacyBillEditModal({ invoiceId, onClose, onSaved, set
             </div>
           </div>
 
-          <label style={{ display: "block", marginTop: "12px", fontSize: "12.5px", color: "#475569" }}>
-            Bill date
-            <input
-              type="date"
-              style={{ display: "block", marginTop: "4px", padding: "7px 10px", borderRadius: "6px", border: "1px solid #cbd5e1" }}
-              value={billDate}
-              max={new Date().toLocaleDateString("en-CA")}
-              onChange={(e) => setBillDate(e.target.value)}
-            />
-          </label>
-
-          <label style={{ display: "block", marginTop: "12px", fontSize: "12.5px", color: "#475569" }}>
-            Reason for edit (shown in revenue dashboard)
-            <input
-              style={{ width: "100%", marginTop: "4px", padding: "7px 10px", borderRadius: "6px", border: "1px solid #cbd5e1" }}
-              placeholder="e.g. Wrong medicine or quantity entered"
-              value={reason}
-              maxLength={500}
-              onChange={(e) => setReason(e.target.value)}
-            />
-          </label>
+          <div style={{ display: "flex", gap: "12px", marginTop: "12px", alignItems: "flex-start", flexWrap: "wrap" }}>
+            <label style={{ display: "block", fontSize: "12.5px", color: "#475569" }}>
+              Bill date
+              <input
+                type="date"
+                style={{ display: "block", marginTop: "4px", padding: "7px 10px", borderRadius: "6px", border: "1px solid #cbd5e1" }}
+                value={billDate}
+                max={new Date().toLocaleDateString("en-CA")}
+                onChange={(e) => setBillDate(e.target.value)}
+              />
+            </label>
+            <label style={{ display: "block", flex: 1, minWidth: "260px", fontSize: "12.5px", color: "#475569" }}>
+              Reason for edit (shown in revenue dashboard)
+              <input
+                style={{ width: "100%", marginTop: "4px", padding: "7px 10px", borderRadius: "6px", border: "1px solid #cbd5e1" }}
+                placeholder="e.g. Wrong medicine or quantity entered"
+                value={reason}
+                maxLength={500}
+                onChange={(e) => setReason(e.target.value)}
+              />
+            </label>
+          </div>
 
           <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px", marginTop: "16px" }}>
             <Button variant="ghost" onClick={onClose} disabled={saving}>Cancel</Button>

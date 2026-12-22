@@ -100,7 +100,7 @@ export default function PatientBillsPaymentsPage({ setNotice, onNavigate, select
     setPatientDetailsModalOpen(true);
   };
 
-  const fetchPatientBills = async (searchKey: string) => {
+  const fetchPatientBills = async (searchKey: string, keepDate?: string) => {
     if (!searchKey.trim()) return;
     setLoading(true);
     setError(null);
@@ -129,7 +129,7 @@ export default function PatientBillsPaymentsPage({ setNotice, onNavigate, select
         const uniqueDates = Array.from(
           new Set(loadedBills.map(getBillDateKey).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)))
         ).sort((a, b) => b.localeCompare(a));
-        const defaultDate = uniqueDates[0] || "ALL";
+        const defaultDate = keepDate && uniqueDates.includes(keepDate) ? keepDate : (uniqueDates[0] || "ALL");
         setSelectedVisitDate(defaultDate);
         if (defaultDate !== "ALL") setTargetDate(defaultDate);
         setShowAllPayments(false);
@@ -206,8 +206,7 @@ export default function PatientBillsPaymentsPage({ setNotice, onNavigate, select
         body: JSON.stringify({ bill_date: newDate }),
       });
       setNotice({ type: "success", message: `Bill ${bill.invoice_no} moved to ${formatVisitDateLabel(newDate)}. Revenue reports now show it under that date.` });
-      setSelectedVisitDate(newDate);
-      await fetchPatientBills(patientSearch);
+      await fetchPatientBills(patientSearch, newDate);
     } catch (err) {
       reportError(setNotice, err as { message?: string; status?: number }, "Unable to change the bill date.");
     }
