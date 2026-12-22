@@ -564,7 +564,7 @@ export default function EmployeesPage({ setNotice, canWriteEmployees, isSuperAdm
                       <FiChevronRight className="emp-chevron" size={16} />
                     </span>
                   </summary>
-                  <div className="detail-grid">
+                  <div className="detail-grid emp-detail-grid">
                     <div>
                       <h4>Personal Information</h4>
                       <p>Username: {emp.username}</p>
@@ -589,9 +589,7 @@ export default function EmployeesPage({ setNotice, canWriteEmployees, isSuperAdm
                   </div>
 
                   {editingId !== emp.employee_id ? (
-                    <div className="form-actions">
-                      <Button variant="secondary" onClick={() => startEdit(emp)}>Edit</Button>
-                    </div>
+                    null
                   ) : (
                     <div className="panel">
                       <h4>Edit Employee Details</h4>
@@ -712,6 +710,9 @@ export default function EmployeesPage({ setNotice, canWriteEmployees, isSuperAdm
                   )}
 
                   <div className="form-actions">
+                    {editingId !== emp.employee_id && (
+                      <Button variant="secondary" onClick={() => startEdit(emp)}>Edit</Button>
+                    )}
                     <Button variant="secondary" onClick={() => void toggleStatus(emp)} disabled={!canWriteEmployees || (emp.user_type === "super_admin" && emp.status === "active")}
                       title={emp.user_type === "super_admin" && emp.status === "active" ? "Super Admin accounts are protected and cannot be deactivated" : undefined}>
                       {emp.status === "active" ? "Deactivate" : "Activate"}

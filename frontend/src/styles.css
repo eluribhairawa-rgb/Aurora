@@ -2153,6 +2153,18 @@ main {
   margin: 0;
 }
 
+/* Employee rows: two cards that share the full width and only take the height their content needs. */
+.detail-grid.emp-detail-grid {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr);
+  align-items: start;
+}
+
+@media (max-width: 860px) {
+  .detail-grid.emp-detail-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 .detail-grid h4 {
   margin-bottom: 0.2rem;
   font-size: 0.9rem;
