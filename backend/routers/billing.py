@@ -336,6 +336,41 @@ def billing_patient_bills(patient_id: str, db: Session = Depends(get_db),
     return bs.get_patient_bills_and_history(db, patient_id)
 
 
+@router.put("/invoices/{invoice_id}/date")
+def billing_invoice_change_date(invoice_id: int, request: Request, payload: dict = Body(...), db: Session = Depends(get_db),
+                                user: dict = Depends(require_permissions("billing.read")),
+                                hospital_id: int = Depends(current_hospital_id)):
+    """Move a bill (and its payments / sale lines) to another date, keeping the time of day."""
+    import security
+    if not security.can_edit_bills(user):
+        raise HTTPException(status_code=403, detail="Only Super Admin or authorized users can edit bills.")
+    raw = str(payload.get("bill_date") or "").strip()[:10]
+    try:
+        new_date = datetime.strptime(raw, "%Y-%m-%d").date()
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Bill date is invalid.")
+    if new_date > datetime.now().date():
+        raise HTTPException(status_code=400, detail="Bill date cannot be in the future.")
+    with legacy_sql.get_connection(db) as conn:
+        cur = conn.cursor()
+        cur.execute("SELECT id, invoice_no, patient_id, created_at, COALESCE(is_cancelled, FALSE) AS is_cancelled FROM invoices WHERE id = ?", (int(invoice_id),))
+        inv = cur.fetchone()
+        if not inv:
+            raise HTTPException(status_code=404, detail="Bill not found.")
+        if inv["is_cancelled"]:
+            raise HTTPException(status_code=400, detail="Cancelled bills cannot be edited.")
+        old_date = str(inv["created_at"])[:10]
+        d = new_date.isoformat()
+        cur.execute("UPDATE invoices SET created_at = CAST(? AS date) + CAST(created_at AS time), updated_at = CURRENT_TIMESTAMP WHERE id = ?", (d, int(invoice_id)))
+        cur.execute("UPDATE invoice_payments SET created_at = CAST(? AS date) + CAST(created_at AS time) WHERE invoice_id = ?", (d, int(invoice_id)))
+        cur.execute("UPDATE pharmacy_sales SET sold_at = CAST(? AS date) + CAST(sold_at AS time) WHERE invoice_id = ?", (d, int(invoice_id)))
+        cur.execute("UPDATE diagnostics SET created_at = CAST(? AS date) + CAST(created_at AS time) WHERE invoice_no = ?", (d, inv["invoice_no"]))
+        conn.commit()
+    log_audit_event(db, user, client_ip(request), "update", "billing_invoices", str(invoice_id),
+                    {"invoice_no": inv["invoice_no"], "patient_id": inv["patient_id"], "old_date": old_date, "new_date": d})
+    return {"invoice_id": int(invoice_id), "invoice_no": inv["invoice_no"], "old_date": old_date, "new_date": d}
+
+
 @router.post("/collect-multi")
 def billing_collect_multi(request: Request, payload: dict = Body(...), db: Session = Depends(get_db),
                           user: dict = Depends(require_permissions("billing.write"))):

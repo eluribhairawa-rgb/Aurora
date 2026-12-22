@@ -469,6 +469,16 @@ def pharmacy_invoice_update(
     primary_mode = payments[0]["mode"] if len(payments) == 1 else ("mixed" if len(payments) > 1 else None)
     reason = " ".join(str(payload.get("reason") or "").split())[:500] or None
     username = user.get("username") or "super_admin"
+    new_date = None
+    raw_date = str(payload.get("bill_date") or "").strip()[:10]
+    if raw_date:
+        from datetime import datetime as _dt
+        try:
+            new_date = _dt.strptime(raw_date, "%Y-%m-%d").date()
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Bill date is invalid.")
+        if new_date > _dt.now().date():
+            raise HTTPException(status_code=400, detail="Bill date cannot be in the future.")
     invoice_no = existing["invoice_no"]
     old_total = round(float(existing.get("total_amount") or 0), 2)
     old_paid = round(float(existing.get("paid_amount") or 0), 2)
@@ -503,6 +513,19 @@ def pharmacy_invoice_update(
             if cur.fetchone():
                 raise HTTPException(status_code=400, detail="Cannot edit payments on a bill that has a linked refund request.")
         payment_ts = old_pay_rows[0]["created_at"] if old_pay_rows else existing.get("created_at")
+        date_changed = False
+        if new_date is not None:
+            from datetime import datetime as _dt
+            base = existing.get("created_at")
+            if isinstance(base, str):
+                try:
+                    base = _dt.fromisoformat(base)
+                except ValueError:
+                    base = None
+            if base is None or base.date() != new_date:
+                date_changed = True
+                payment_ts = _dt.combine(new_date, base.time() if base is not None else _dt.now().time())
+                sale_ts = payment_ts
 
         # 1. Restore stock for old pharmacy_sales rows
         for old_s in old_sales:
@@ -655,6 +678,9 @@ def pharmacy_invoice_update(
             (subtotal, discount, tax, net, paid, due, status, primary_mode, username, int(invoice_id)),
         )
 
+        if date_changed:
+            cur.execute("UPDATE invoices SET created_at = ? WHERE id = ?", (payment_ts, int(invoice_id)))
+
         # 4. Record revision in bill_revisions so Revenue Dashboard displays what changed and for which patient
         old_items_json = json.dumps([
             {"medicine_name": s["medicine_name"], "quantity": float(s["quantity"] or 0), "unit_price": float(s["unit_price"] or 0), "amount": float(s["amount"] or 0)}
@@ -666,8 +692,8 @@ def pharmacy_invoice_update(
                 invoice_id, invoice_no, hospital_id, patient_id, patient_name, module,
                 old_services, new_services, old_items_json, new_items_json,
                 old_total, new_total, old_paid, new_paid, amount_diff,
-                reason, edited_by
-            ) VALUES (?, ?, ?, ?, ?, 'PHARMACY', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                reason, edited_by, created_at
+            ) VALUES (?, ?, ?, ?, ?, 'PHARMACY', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP))
             """,
             (
                 int(invoice_id), invoice_no, hospital_id,
@@ -675,7 +701,7 @@ def pharmacy_invoice_update(
                 old_services, new_services,
                 old_items_json, json.dumps(cleaned_items),
                 old_total, net, old_paid, paid, amount_diff,
-                reason, username,
+                reason, username, payment_ts if date_changed else None,
             ),
         )
         conn.commit()

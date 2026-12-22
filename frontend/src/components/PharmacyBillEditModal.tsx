@@ -61,6 +61,7 @@ export default function PharmacyBillEditModal({ invoiceId, onClose, onSaved, set
   const [payRows, setPayRows] = useState<PayRow[]>([]);
   const [payAutoSync, setPayAutoSync] = useState(false);
   const [reason, setReason] = useState("");
+  const [billDate, setBillDate] = useState("");
   const [inventoryOptions, setInventoryOptions] = useState<InventoryOption[]>([]);
   const [activeRowKey, setActiveRowKey] = useState<number | null>(null);
 
@@ -122,6 +123,9 @@ export default function PharmacyBillEditModal({ invoiceId, onClose, onSaved, set
             : [newPay("cash", Number(inv.paid_amount || 0) > 0 ? String(round2(Number(inv.paid_amount))) : "")]
         );
         setReason("");
+        const d = (inv as { created_at?: string | null }).created_at ? new Date(String((inv as { created_at?: string | null }).created_at).replace(" ", "T")) : new Date();
+        const pad = (n: number) => String(n).padStart(2, "0");
+        setBillDate(`${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`);
       })
       .catch((err) => {
         if (!cancelled) {
@@ -191,6 +195,7 @@ export default function PharmacyBillEditModal({ invoiceId, onClose, onSaved, set
             .filter((p) => Number(p.amount) > 0)
             .map((p) => ({ mode: p.mode, amount: Number(p.amount), reference: p.reference.trim() || undefined })),
           reason: reason.trim() || undefined,
+          bill_date: billDate || undefined,
         }),
       });
       setNotice({
@@ -484,6 +489,17 @@ export default function PharmacyBillEditModal({ invoiceId, onClose, onSaved, set
               </span>
             </div>
           </div>
+
+          <label style={{ display: "block", marginTop: "12px", fontSize: "12.5px", color: "#475569" }}>
+            Bill date
+            <input
+              type="date"
+              style={{ display: "block", marginTop: "4px", padding: "7px 10px", borderRadius: "6px", border: "1px solid #cbd5e1" }}
+              value={billDate}
+              max={new Date().toLocaleDateString("en-CA")}
+              onChange={(e) => setBillDate(e.target.value)}
+            />
+          </label>
 
           <label style={{ display: "block", marginTop: "12px", fontSize: "12.5px", color: "#475569" }}>
             Reason for edit (shown in revenue dashboard)

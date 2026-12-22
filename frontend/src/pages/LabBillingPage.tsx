@@ -125,7 +125,7 @@ export function printLabBill(bill: LabBill, mode: "lab" | "services" = "lab") {
         }]
       : [],
   });
-  printViaIframe(html);
+  printViaIframe(`${html}<!--hospai-hide-report-row-->`);
 }
 
 function PaymentRows({ rows, setRows, due, disabled }: { rows: PayRow[]; setRows: Dispatch<SetStateAction<PayRow[]>>; due: number; disabled?: boolean }) {
@@ -205,6 +205,7 @@ export default function LabBillingPage({ setNotice, onNavigate, canWrite, canEdi
   const [editPayRows, setEditPayRows] = useState<PayRow[]>([]);
   const [editPayAutoSync, setEditPayAutoSync] = useState(false);
   const [editReason, setEditReason] = useState("");
+  const [editDate, setEditDate] = useState("");
   const [editing, setEditing] = useState(false);
   const [catalogueTests, setCatalogueTests] = useState<Array<{ id: number; name: string; rate: number; active?: boolean }>>([]);
 
@@ -372,6 +373,9 @@ export default function LabBillingPage({ setNotice, onNavigate, canWrite, canEdi
         : [newPay("cash", bill.paid_amount > 0 ? String(round2(bill.paid_amount)) : "")]
     );
     setEditReason("");
+    const d = bill.created_at ? new Date(bill.created_at.replace(" ", "T")) : new Date();
+    const pad = (n: number) => String(n).padStart(2, "0");
+    setEditDate(`${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`);
   };
 
   const updateEditTest = (key: number, patch: Partial<TestRow>) =>
@@ -413,6 +417,7 @@ export default function LabBillingPage({ setNotice, onNavigate, canWrite, canEdi
             .filter((r) => Number(r.amount) > 0)
             .map((r) => ({ mode: r.mode, amount: Number(r.amount), reference: r.reference.trim() || undefined })),
           reason: editReason.trim() || undefined,
+          bill_date: editDate || undefined,
         }),
       });
       const updated = res.bill;
@@ -751,7 +756,11 @@ export default function LabBillingPage({ setNotice, onNavigate, canWrite, canEdi
               <button type="button" className="billing-btn-table-outline" onClick={() => setEditTests((prev) => [...prev, newTest()])}>
                 {isServices ? "+ Add service" : "+ Add test"}
               </button>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 110px", gap: "10px", minWidth: "300px" }}>
+              <div style={{ display: "grid", gridTemplateColumns: "150px 1fr 110px", gap: "10px", minWidth: "420px" }}>
+                <div className="billing-form-group" style={{ margin: 0 }}>
+                  <label className="billing-form-label">Bill date</label>
+                  <input className="billing-form-input" type="date" value={editDate} max={new Date().toLocaleDateString("en-CA")} onChange={(e) => setEditDate(e.target.value)} />
+                </div>
                 <div className="billing-form-group" style={{ margin: 0 }}>
                   <label className="billing-form-label">Referred by (optional)</label>
                   <input className="billing-form-input" list="lab-billing-doctors" value={editDoctor} onChange={(e) => setEditDoctor(e.target.value)} placeholder="Doctor name" />

@@ -1829,6 +1829,7 @@ function App() {
             onNavigate={navigateToPage}
             selectedPatient={selectedPatient}
             onSelectPatient={handleSelectPatient}
+            canEdit={canEditBills}
           />
         )}
         {page === "billing-ip-discharge" && hasPermission("billing.read") && (

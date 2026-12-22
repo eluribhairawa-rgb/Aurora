@@ -15,6 +15,7 @@ type Props = {
   onNavigate?: (pageId: string) => void;
   selectedPatient?: any;
   onSelectPatient?: (p: any) => void;
+  canEdit?: boolean;
 };
 
 const fmt = (n: number) =>
@@ -29,7 +30,7 @@ const formatVisitDateLabel = (isoDate: string) => {
 
 const getBillDateKey = (b: any) => String(b?.date || "").slice(0, 10);
 
-export default function PatientBillsPaymentsPage({ setNotice, onNavigate, selectedPatient, onSelectPatient }: Props) {
+export default function PatientBillsPaymentsPage({ setNotice, onNavigate, selectedPatient, onSelectPatient, canEdit }: Props) {
   const [patientSearch, setPatientSearch] = useState("");
   const [targetDate, setTargetDate] = useState(() => new Date().toISOString().split("T")[0]);
   const [loading, setLoading] = useState(false);
@@ -195,6 +196,21 @@ export default function PatientBillsPaymentsPage({ setNotice, onNavigate, select
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     fetchPatientBills(patientSearch);
+  };
+
+  const handleChangeBillDate = async (bill: any, newDate: string) => {
+    if (!newDate || newDate === getBillDateKey(bill)) return;
+    try {
+      await apiFetch(`/api/billing/invoices/${Number(bill.id ?? bill.invoice_id)}/date`, {
+        method: "PUT",
+        body: JSON.stringify({ bill_date: newDate }),
+      });
+      setNotice({ type: "success", message: `Bill ${bill.invoice_no} moved to ${formatVisitDateLabel(newDate)}. Revenue reports now show it under that date.` });
+      setSelectedVisitDate(newDate);
+      await fetchPatientBills(patientSearch);
+    } catch (err) {
+      reportError(setNotice, err as { message?: string; status?: number }, "Unable to change the bill date.");
+    }
   };
 
   const allBills: any[] = patientData?.bills || [];
@@ -1147,6 +1163,19 @@ export default function PatientBillsPaymentsPage({ setNotice, onNavigate, select
                   {expandedBill.module} bill details
                 </h3>
                 <div style={{ display: "flex", gap: "12px", alignItems: "center" }}>
+                  {canEdit && (
+                    <label style={{ fontSize: "0.8125rem", color: "#475569", fontWeight: 600, display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                      Bill date
+                      <input
+                        type="date"
+                        key={expandedBill.id ?? expandedBill.invoice_id}
+                        defaultValue={getBillDateKey(expandedBill)}
+                        max={new Date().toLocaleDateString("en-CA")}
+                        onChange={(e) => handleChangeBillDate(expandedBill, e.target.value)}
+                        style={{ padding: "4px 8px", borderRadius: "6px", border: "1px solid #cbd5e1" }}
+                      />
+                    </label>
+                  )}
                   <span
                     style={{ fontSize: "0.8125rem", color: "#16a34a", fontWeight: 600, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "4px" }}
                     onClick={() => handleShareWhatsAppBill(expandedBill)}

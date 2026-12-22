@@ -163,6 +163,15 @@ def update_lab_bill(db, invoice_id, payload, username, hospital_id):
     due = round(max(0.0, net - paid), 2)
     doctor = " ".join(str(payload.get("doctor_name") or "").split()) or None
     reason = " ".join(str(payload.get("reason") or "").split())[:500] or None
+    new_date = None
+    raw_date = str(payload.get("bill_date") or "").strip()[:10]
+    if raw_date:
+        try:
+            new_date = datetime.strptime(raw_date, "%Y-%m-%d").date()
+        except ValueError:
+            raise ValueError("Bill date is invalid.")
+        if new_date > datetime.now().date():
+            raise ValueError("Bill date cannot be in the future.")
 
     if net <= 0:
         status = "paid"
@@ -202,6 +211,18 @@ def update_lab_bill(db, invoice_id, payload, username, hospital_id):
             if cursor.fetchone():
                 raise ValueError("Cannot edit payments on a bill that has a linked refund request.")
         payment_ts = old_pay_rows[0]["created_at"] if old_pay_rows else existing.get("created_at")
+        date_changed = False
+        if new_date is not None:
+            base = existing.get("created_at")
+            if isinstance(base, str):
+                try:
+                    base = datetime.fromisoformat(base)
+                except ValueError:
+                    base = None
+            if base is None or base.date() != new_date:
+                date_changed = True
+                t = base.time() if base is not None else datetime.now().time()
+                payment_ts = datetime.combine(new_date, t)
 
         # 1. Replace lab_bill_items
         cursor.execute("DELETE FROM lab_bill_items WHERE invoice_id = ?", (int(invoice_id),))
@@ -247,6 +268,11 @@ def update_lab_bill(db, invoice_id, payload, username, hospital_id):
             (doctor, gross, discount, net, paid, due, status, primary_mode, username, int(invoice_id)),
         )
 
+        if date_changed:
+            cursor.execute("UPDATE invoices SET created_at = ? WHERE id = ?", (payment_ts, int(invoice_id)))
+            if not is_services:
+                cursor.execute("UPDATE diagnostics SET created_at = ? WHERE invoice_no = ?", (payment_ts, invoice_no))
+
         # 4. Keep legacy diagnostics summary row in sync for LAB bills
         if not is_services:
             cursor.execute(
@@ -279,8 +305,8 @@ def update_lab_bill(db, invoice_id, payload, username, hospital_id):
                 invoice_id, invoice_no, hospital_id, patient_id, patient_name, module,
                 old_services, new_services, old_items_json, new_items_json,
                 old_total, new_total, old_paid, new_paid, amount_diff,
-                reason, edited_by
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                reason, edited_by, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP))
             """,
             (
                 int(invoice_id), invoice_no, hospital_id,
@@ -288,7 +314,7 @@ def update_lab_bill(db, invoice_id, payload, username, hospital_id):
                 old_services, new_services,
                 json.dumps(old_items), json.dumps(items),
                 old_total, net, old_paid, paid, amount_diff,
-                reason, username,
+                reason, username, payment_ts if date_changed else None,
             ),
         )
         conn.commit()
