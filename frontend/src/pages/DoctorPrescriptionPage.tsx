@@ -149,19 +149,42 @@ export const FrequencyCombobox: React.FC<FrequencyComboboxProps> = ({
   const [isOpen, setIsOpen] = useState(false);
   const [newOption, setNewOption] = useState("");
   const containerRef = useRef<HTMLDivElement>(null);
+  // The menu is drawn with position: fixed so the table's scroll container cannot clip it.
+  const [menuPos, setMenuPos] = useState<{ top: number; left: number }>({ top: 0, left: 0 });
 
-  // Close on outside click
+  // Close on outside click; follow the input while open and close on scroll/resize
   useEffect(() => {
+    const place = () => {
+      const r = containerRef.current?.getBoundingClientRect();
+      if (!r) return;
+      const menuW = 235;
+      const left = Math.max(8, Math.min(r.left, window.innerWidth - menuW - 8));
+      const menuH = 300;
+      const top = r.bottom + 4 + menuH > window.innerHeight && r.top - menuH - 4 > 0 ? r.top - menuH - 4 : r.bottom + 4;
+      setMenuPos({ top, left });
+    };
     const handleClickOutside = (e: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
         setIsOpen(false);
       }
     };
+    const handleScroll = (e: Event) => {
+      const t = e.target as Node | null;
+      // Scrolling inside the menu's own list must not close it.
+      if (t && containerRef.current && containerRef.current.contains(t)) return;
+      if (t instanceof HTMLElement && t.closest("[data-freq-menu]")) return;
+      setIsOpen(false);
+    };
     if (isOpen) {
+      place();
       document.addEventListener("mousedown", handleClickOutside);
+      window.addEventListener("scroll", handleScroll, true);
+      window.addEventListener("resize", place);
     }
     return () => {
       document.removeEventListener("mousedown", handleClickOutside);
+      window.removeEventListener("scroll", handleScroll, true);
+      window.removeEventListener("resize", place);
     };
   }, [isOpen]);
 
@@ -224,10 +247,11 @@ export const FrequencyCombobox: React.FC<FrequencyComboboxProps> = ({
 
       {isOpen && (
         <div
+          data-freq-menu
           style={{
-            position: "absolute",
-            top: "calc(100% + 4px)",
-            left: 0,
+            position: "fixed",
+            top: menuPos.top,
+            left: menuPos.left,
             width: "235px",
             background: "#ffffff",
             border: "1.5px solid #cbd5e1",
@@ -556,6 +580,28 @@ export default function DoctorPrescriptionPage({ setNotice, onOpenPatient, onNav
 
   // Lab Tests & Advice
   const [labTests, setLabTests] = useState("");
+  // Lab tests added in Master Setup -> Add Lab Tests; offered as suggestions while typing (free text still allowed).
+  const [labCatalogue, setLabCatalogue] = useState<string[]>([]);
+  const [labSuggestOpen, setLabSuggestOpen] = useState(false);
+  useEffect(() => {
+    apiFetch<{ items?: Array<{ name?: string; active?: boolean }> }>("/api/lab-billing/catalogue?service_type=LAB")
+      .then((res) => setLabCatalogue((res.items || []).filter((i) => i.active !== false && i.name).map((i) => String(i.name))))
+      .catch(() => {});
+  }, []);
+  const labTestSuggestions = useMemo(() => {
+    const parts = labTests.split(",");
+    const term = (parts[parts.length - 1] || "").trim().toLowerCase();
+    if (!term) return [] as string[];
+    const chosen = new Set(parts.slice(0, -1).map((t) => t.trim().toLowerCase()));
+    return labCatalogue.filter((n) => n.toLowerCase().includes(term) && !chosen.has(n.toLowerCase()) && n.toLowerCase() !== term).slice(0, 8);
+  }, [labTests, labCatalogue]);
+  const pickLabTest = (name: string) => {
+    setLabTests((cur) => {
+      const parts = cur.split(",").map((t) => t.trim()).filter(Boolean);
+      parts.pop();
+      return [...parts, name].join(", ") + ", ";
+    });
+  };
   const [advice, setAdvice] = useState("");
   const [followUpDate, setFollowUpDate] = useState(() => {
     const d = new Date();
@@ -3455,13 +3501,33 @@ export default function DoctorPrescriptionPage({ setNotice, onOpenPatient, onNav
 
             <div className="doctor-rx-field" style={{ marginBottom: "12px" }}>
               <label>Recommended Lab & Diagnostic Tests</label>
-              <input
-                type="text"
-                className="doctor-rx-input"
-                placeholder="e.g. CBC, Lipid Profile, LFT, Urine R/M, Chest X-Ray..."
-                value={labTests}
-                onChange={(e) => setLabTests(e.target.value)}
-              />
+              <div style={{ position: "relative" }}>
+                <input
+                  type="text"
+                  className="doctor-rx-input"
+                  placeholder="e.g. CBC, Lipid Profile, LFT, Urine R/M, Chest X-Ray..."
+                  value={labTests}
+                  autoComplete="off"
+                  onChange={(e) => { setLabTests(e.target.value); setLabSuggestOpen(true); }}
+                  onFocus={() => setLabSuggestOpen(true)}
+                  onBlur={() => window.setTimeout(() => setLabSuggestOpen(false), 150)}
+                />
+                {labSuggestOpen && labTestSuggestions.length > 0 && (
+                  <div style={{ position: "absolute", left: 0, right: 0, top: "100%", zIndex: 30, background: "#fff", border: "1px solid #cbd5e1", borderRadius: 8, marginTop: 2, boxShadow: "0 8px 20px rgba(15,23,42,0.15)", maxHeight: 240, overflowY: "auto" }}>
+                    {labTestSuggestions.map((n) => (
+                      <div
+                        key={n}
+                        onMouseDown={(e) => { e.preventDefault(); pickLabTest(n); }}
+                        style={{ padding: "8px 12px", fontSize: 13, cursor: "pointer", borderBottom: "1px solid #f1f5f9" }}
+                        onMouseEnter={(e) => (e.currentTarget.style.background = "#f1f5f9")}
+                        onMouseLeave={(e) => (e.currentTarget.style.background = "#fff")}
+                      >
+                        {n}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
               {suggestedLabTests.length > 0 && (
                 <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", alignItems: "center", marginTop: "6px" }}>
                   <span style={{ fontSize: "11px", fontWeight: 700, color: "#5b21b6" }}>✨ Usually advised for this diagnosis:</span>
