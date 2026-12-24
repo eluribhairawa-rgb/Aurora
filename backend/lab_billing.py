@@ -91,7 +91,7 @@ def create_lab_bill(db, payload, username, hospital_id):
 
     items = _clean_items(payload.get("items"))
     gross = round(sum(it["amount"] for it in items), 2)
-    discount, net = lq.apply_percent_discount(gross, payload.get("discount_percent") or 0)
+    discount, net = lq.apply_percent_discount(gross, lq.effective_discount_percent(gross, payload.get("discount_percent"), payload.get("discount_amount")))
     payments = clean_payments(payload.get("payments"), net)
     doctor = " ".join(str(payload.get("doctor_name") or "").split()) or None
 
@@ -157,7 +157,7 @@ def update_lab_bill(db, invoice_id, payload, username, hospital_id):
     is_services = str(existing.get("invoice_no") or "").startswith("INV-SRV-")
     items = _clean_items(payload.get("items"))
     gross = round(sum(it["amount"] for it in items), 2)
-    discount_pct = float(payload.get("discount_percent") or 0)
+    discount_pct = lq.effective_discount_percent(gross, payload.get("discount_percent"), payload.get("discount_amount"))
     discount, net = lq.apply_percent_discount(gross, discount_pct)
     payments = clean_payments(payload.get("payments"), net)
     paid = round(sum(p["amount"] for p in payments), 2)

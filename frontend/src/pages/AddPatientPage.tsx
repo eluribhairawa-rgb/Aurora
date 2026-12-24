@@ -1,4 +1,4 @@
-import { applyPercentDiscount, cleanPercent, formatRupees } from "../lib/discount";
+import { applyDiscount, cleanAmount, cleanPercent, formatRupees } from "../lib/discount";
 import { useState, useMemo, useEffect } from "react";
 import { brandTitle, escapeBrandText } from "../lib/branding";
 import type { Dispatch, SetStateAction } from "react";
@@ -275,7 +275,8 @@ export default function AddPatientPage({ setNotice, onNavigate, onCreate, canEdi
   const [consultationFee, setConsultationFee] = useState<string | number>("");
   // Percentage discount on the (locked) consultation fee; the payable amount is the fee after discount.
   const [discountPercent, setDiscountPercent] = useState("");
-  const feeCalc = applyPercentDiscount(consultationFee, discountPercent);
+  const [discountFlat, setDiscountFlat] = useState("");
+  const feeCalc = applyDiscount(consultationFee, discountPercent, discountFlat);
   const [appointmentType, setAppointmentType] = useState<"" | "Consultation" | "Review" | "Follow-up">("");
   const [paymentMode, setPaymentMode] = useState<"" | "Cash" | "UPI" | "Card" | "Waived">("");
   const [appointmentSlot, setAppointmentSlot] = useState("Immediate Live Queue (Walk-in)");
@@ -439,6 +440,7 @@ export default function AddPatientPage({ setNotice, onNavigate, onCreate, canEdi
     setSelectedDoctor("");
     setConsultationFee(0);
     setDiscountPercent("");
+    setDiscountFlat("");
   };
 
   // When doctor changes, update fee
@@ -998,7 +1000,7 @@ export default function AddPatientPage({ setNotice, onNavigate, onCreate, canEdi
         consultation_fee: Number(consultationFee) || 500,
         // The server bills this rate (or, with a doctor validity, decides it itself).
         fee_kind: appointmentType === "Review" ? "review" : "consultation",
-        discount_percent: feeCalc.pct || undefined,
+        ...(feeCalc.flat > 0 ? { discount_amount: feeCalc.flat } : { discount_percent: feeCalc.pct || undefined }),
         visit_type: visitType === "IP" ? "ip" : "op",
         appointment_date: registrationDate,
         allow_custom_date: true,
@@ -1068,6 +1070,7 @@ export default function AddPatientPage({ setNotice, onNavigate, onCreate, canEdi
       setSelectedDoctor("");
       setConsultationFee(0);
       setDiscountPercent("");
+      setDiscountFlat("");
       void fetchNextUhid();
     } catch (err: any) {
       reportError(setNotice, err, "Failed to book appointment.");
@@ -1085,6 +1088,7 @@ export default function AddPatientPage({ setNotice, onNavigate, onCreate, canEdi
     setSelectedDoctor("");
     setConsultationFee(0);
     setDiscountPercent("");
+    setDiscountFlat("");
     setAppointmentType("");
     setPaymentMode("");
     setBookedAppointment(null);
@@ -3240,7 +3244,7 @@ export default function AddPatientPage({ setNotice, onNavigate, onCreate, canEdi
                       type="text"
                       inputMode="decimal"
                       value={discountPercent}
-                      onChange={(e) => setDiscountPercent(cleanPercent(e.target.value))}
+                      onChange={(e) => { setDiscountPercent(cleanPercent(e.target.value)); setDiscountFlat(""); }}
                       placeholder="0"
                       disabled={!consultationFee || Number(consultationFee) <= 0}
                       className="pharmacy-rx-search-input"
@@ -3248,6 +3252,22 @@ export default function AddPatientPage({ setNotice, onNavigate, onCreate, canEdi
                     />
                     <span style={{ height: "42px", padding: "0 12px", display: "flex", alignItems: "center", background: "#f1f5f9", border: "1px solid #cbd5e1", borderRadius: "0 8px 8px 0", fontWeight: 800, color: "#475569" }}>%</span>
                   </div>
+                </div>
+
+                <div>
+                  <label style={{ fontSize: "12.5px", fontWeight: 700, color: "#1e293b", display: "block", marginBottom: "6px" }}>
+                    Flat Discount (₹)
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={discountFlat}
+                    onChange={(e) => { setDiscountFlat(cleanAmount(e.target.value)); setDiscountPercent(""); }}
+                    placeholder="0"
+                    disabled={!consultationFee || Number(consultationFee) <= 0}
+                    className="pharmacy-rx-search-input"
+                    style={{ height: "42px", padding: "0 12px", borderRadius: "8px", border: "1px solid #cbd5e1", width: "100%", boxSizing: "border-box", fontWeight: 700 }}
+                  />
                 </div>
 
                 <div>
@@ -3285,7 +3305,7 @@ export default function AddPatientPage({ setNotice, onNavigate, onCreate, canEdi
               {Number(consultationFee) > 0 && (
                 <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "baseline", gap: "14px", flexWrap: "wrap", marginBottom: "16px", fontSize: "13px", color: "#475569", fontWeight: 600 }}>
                   <span>Fee {formatRupees(feeCalc.gross)}</span>
-                  {feeCalc.pct > 0 && <span style={{ color: "#b45309" }}>− Discount {feeCalc.pct}% ({formatRupees(feeCalc.discount)})</span>}
+                  {feeCalc.pct > 0 && <span style={{ color: "#b45309" }}>− Discount {feeCalc.flat > 0 ? formatRupees(feeCalc.flat) : `${feeCalc.pct}%`}{feeCalc.flat > 0 ? "" : ` (${formatRupees(feeCalc.discount)})`}</span>}
                   <span style={{ fontSize: "15px", fontWeight: 800, color: "#1B3B5A" }}>Amount payable: {formatRupees(feeCalc.net)}</span>
                 </div>
               )}

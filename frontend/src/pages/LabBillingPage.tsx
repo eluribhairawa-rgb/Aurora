@@ -7,7 +7,7 @@ import DateCalendarPicker from "../components/DateCalendarPicker";
 import { printViaIframe } from "../lib/printViaIframe";
 import { buildPrintDocumentHtml } from "../lib/printTemplates";
 import { useDoctorDirectory } from "../lib/doctorDirectory";
-import { cleanPercent } from "../lib/discount";
+import { applyDiscount, cleanAmount, cleanPercent } from "../lib/discount";
 import "./billing/billingTheme.css";
 
 // Lab & Diagnostics billing (billing only): write tests + amounts for a patient, take the
@@ -183,6 +183,7 @@ export default function LabBillingPage({ setNotice, onNavigate, canWrite, canEdi
   const [tests, setTests] = useState<TestRow[]>([newTest()]);
   const [doctorName, setDoctorName] = useState("");
   const [discountPercent, setDiscountPercent] = useState("");
+  const [discountFlat, setDiscountFlat] = useState("");
   const [payRows, setPayRows] = useState<PayRow[]>([newPay()]);
   const [saving, setSaving] = useState(false);
 
@@ -202,6 +203,7 @@ export default function LabBillingPage({ setNotice, onNavigate, canWrite, canEdi
   const [editTests, setEditTests] = useState<TestRow[]>([]);
   const [editDoctor, setEditDoctor] = useState("");
   const [editDiscountPct, setEditDiscountPct] = useState("");
+  const [editDiscountFlat, setEditDiscountFlat] = useState("");
   const [editPayRows, setEditPayRows] = useState<PayRow[]>([]);
   const [editPayAutoSync, setEditPayAutoSync] = useState(false);
   const [editReason, setEditReason] = useState("");
@@ -219,9 +221,7 @@ export default function LabBillingPage({ setNotice, onNavigate, canWrite, canEdi
   }, [isServices]);
 
   const subtotal = useMemo(() => round2(tests.reduce((t, r) => t + (Number(r.amount) || 0), 0)), [tests]);
-  const pct = Math.min(100, Math.max(0, Number(discountPercent) || 0));
-  const discount = round2((subtotal * pct) / 100);
-  const net = round2(subtotal - discount);
+  const { pct, discount, net, flat } = applyDiscount(subtotal, discountPercent, discountFlat);
   const paying = round2(payRows.reduce((t, r) => t + (Number(r.amount) || 0), 0));
 
   // Keep a single untouched payment line equal to the net amount.
@@ -269,6 +269,7 @@ export default function LabBillingPage({ setNotice, onNavigate, canWrite, canEdi
     setTests([newTest()]);
     setDoctorName("");
     setDiscountPercent("");
+    setDiscountFlat("");
     setPayRows([newPay()]);
   };
 
@@ -287,7 +288,8 @@ export default function LabBillingPage({ setNotice, onNavigate, canWrite, canEdi
           bill_type: isServices ? "SERVICES" : "LAB",
           patient_id: patient.patient_id,
           doctor_name: doctorName.trim() || undefined,
-          discount_percent: pct || undefined,
+          discount_percent: flat > 0 ? undefined : pct || undefined,
+          discount_amount: flat > 0 ? flat : undefined,
           items: filled.map((t) => ({ test_name: t.test_name.trim(), amount: Number(t.amount) })),
           payments: payRows.filter((r) => Number(r.amount) > 0).map((r) => ({ mode: r.mode, amount: Number(r.amount), reference: r.reference.trim() || undefined })),
         }),
@@ -335,9 +337,7 @@ export default function LabBillingPage({ setNotice, onNavigate, canWrite, canEdi
   };
 
   const editSubtotal = useMemo(() => round2(editTests.reduce((t, r) => t + (Number(r.amount) || 0), 0)), [editTests]);
-  const editPct = Math.min(100, Math.max(0, Number(editDiscountPct) || 0));
-  const editDiscount = round2((editSubtotal * editPct) / 100);
-  const editNet = round2(editSubtotal - editDiscount);
+  const { pct: editPct, discount: editDiscount, net: editNet, flat: editFlat } = applyDiscount(editSubtotal, editDiscountPct, editDiscountFlat);
   const editPaying = round2(editPayRows.reduce((t, r) => t + (Number(r.amount) || 0), 0));
 
   // Keep a single payment line automatically synced to the updated net amount
@@ -358,8 +358,8 @@ export default function LabBillingPage({ setNotice, onNavigate, canWrite, canEdi
     );
     setEditDoctor(bill.doctor_name || "");
     const baseSub = Number(bill.subtotal || 0);
-    const derivedPct = baseSub > 0 && bill.discount > 0 ? round2((Number(bill.discount) / baseSub) * 100) : 0;
-    setEditDiscountPct(derivedPct > 0 ? String(derivedPct) : "");
+    setEditDiscountPct("");
+    setEditDiscountFlat(baseSub > 0 && bill.discount > 0 ? String(round2(Number(bill.discount))) : "");
     const isSingleFullPayment = bill.due_amount <= 0.005 && bill.payments.length <= 1;
     setEditPayAutoSync(isSingleFullPayment);
     setEditPayRows(
@@ -411,7 +411,8 @@ export default function LabBillingPage({ setNotice, onNavigate, canWrite, canEdi
         method: "PUT",
         body: JSON.stringify({
           doctor_name: editDoctor.trim() || undefined,
-          discount_percent: editPct || 0,
+          discount_percent: editFlat > 0 ? 0 : editPct || 0,
+          discount_amount: editFlat > 0 ? editFlat : undefined,
           items: filled.map((t) => ({ test_name: t.test_name.trim(), amount: Number(t.amount) })),
           payments: editPayRows
             .filter((r) => Number(r.amount) > 0)
@@ -542,7 +543,7 @@ export default function LabBillingPage({ setNotice, onNavigate, canWrite, canEdi
               </datalist>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: "16px", flexWrap: "wrap", marginTop: "12px" }}>
                 <button type="button" className="billing-btn-table-outline" disabled={!canWrite} onClick={() => setTests((prev) => [...prev, newTest()])}>{isServices ? "+ Add service" : "+ Add test"}</button>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 110px", gap: "10px", alignItems: "end", minWidth: "320px" }}>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 110px 110px", gap: "10px", alignItems: "end", minWidth: "420px" }}>
                   <div className="billing-form-group" style={{ margin: 0 }}>
                     <label className="billing-form-label">Referred by (optional)</label>
                     <input className="billing-form-input" list="lab-billing-doctors" value={doctorName} disabled={!canWrite}
@@ -554,13 +555,18 @@ export default function LabBillingPage({ setNotice, onNavigate, canWrite, canEdi
                   <div className="billing-form-group" style={{ margin: 0 }}>
                     <label className="billing-form-label">Discount (%)</label>
                     <input className="billing-form-input" inputMode="decimal" value={discountPercent} placeholder="0" disabled={!canWrite || subtotal <= 0}
-                           onChange={(e) => setDiscountPercent(cleanPercent(e.target.value))} />
+                           onChange={(e) => { setDiscountPercent(cleanPercent(e.target.value)); setDiscountFlat(""); }} />
+                  </div>
+                  <div className="billing-form-group" style={{ margin: 0 }}>
+                    <label className="billing-form-label">Flat Discount (₹)</label>
+                    <input className="billing-form-input" inputMode="decimal" value={discountFlat} placeholder="0" disabled={!canWrite || subtotal <= 0}
+                           onChange={(e) => { setDiscountFlat(cleanAmount(e.target.value)); setDiscountPercent(""); }} />
                   </div>
                 </div>
               </div>
               <div style={{ marginTop: "14px", marginLeft: "auto", width: "280px", fontSize: "13px", color: "#334155" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", padding: "4px 0" }}><span>Subtotal</span><span>{money(subtotal)}</span></div>
-                {discount > 0 && <div style={{ display: "flex", justifyContent: "space-between", padding: "4px 0" }}><span>Discount ({pct}%)</span><span>- {money(discount)}</span></div>}
+                {discount > 0 && <div style={{ display: "flex", justifyContent: "space-between", padding: "4px 0" }}><span>Flat Discount ({flat > 0 ? money(flat) : `${pct}%`})</span><span>- {money(discount)}</span></div>}
                 <div style={{ display: "flex", justifyContent: "space-between", padding: "8px 0 0", marginTop: "4px", borderTop: "2px solid #0f766e", fontWeight: 900, fontSize: "15px", color: "#0f172a" }}>
                   <span>Net payable</span><span>{money(net)}</span>
                 </div>
@@ -758,7 +764,7 @@ export default function LabBillingPage({ setNotice, onNavigate, canWrite, canEdi
               <button type="button" className="billing-btn-table-outline" onClick={() => setEditTests((prev) => [...prev, newTest()])}>
                 {isServices ? "+ Add service" : "+ Add test"}
               </button>
-              <div style={{ display: "grid", gridTemplateColumns: "150px 1fr 110px", gap: "10px", minWidth: "420px" }}>
+              <div style={{ display: "grid", gridTemplateColumns: "150px 1fr 110px 110px", gap: "10px", minWidth: "420px" }}>
                 <div className="billing-form-group" style={{ margin: 0 }}>
                   <label className="billing-form-label">Bill date</label>
                   <input className="billing-form-input" type="date" value={editDate} max={new Date().toLocaleDateString("en-CA")} onChange={(e) => setEditDate(e.target.value)} />
@@ -769,7 +775,11 @@ export default function LabBillingPage({ setNotice, onNavigate, canWrite, canEdi
                 </div>
                 <div className="billing-form-group" style={{ margin: 0 }}>
                   <label className="billing-form-label">Discount (%)</label>
-                  <input className="billing-form-input" inputMode="decimal" value={editDiscountPct} placeholder="0" disabled={editSubtotal <= 0} onChange={(e) => setEditDiscountPct(cleanPercent(e.target.value))} />
+                  <input className="billing-form-input" inputMode="decimal" value={editDiscountPct} placeholder="0" disabled={editSubtotal <= 0} onChange={(e) => { setEditDiscountPct(cleanPercent(e.target.value)); setEditDiscountFlat(""); }} />
+                </div>
+                <div className="billing-form-group" style={{ margin: 0 }}>
+                  <label className="billing-form-label">Flat Discount (₹)</label>
+                  <input className="billing-form-input" inputMode="decimal" value={editDiscountFlat} placeholder="0" disabled={editSubtotal <= 0} onChange={(e) => { setEditDiscountFlat(cleanAmount(e.target.value)); setEditDiscountPct(""); }} />
                 </div>
               </div>
             </div>

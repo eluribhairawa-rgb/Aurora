@@ -10,7 +10,7 @@ import { printViaIframe } from "../lib/printViaIframe";
 import { filterInteger, filterDecimal } from "../lib/format";
 import { cleanCountryCode, formatPhone, normalizeSearchQuery, splitStoredPhone, toWhatsAppNumber } from "../lib/phone";
 import PhoneInput from "../components/PhoneInput";
-import { applyPercentDiscount, cleanPercent, formatRupees } from "../lib/discount";
+import { applyDiscount, cleanAmount, cleanPercent, formatRupees } from "../lib/discount";
 
 type RegistrationMode = "appointment-in" | "appointment-out" | "consent" | "insurance";
 
@@ -308,6 +308,7 @@ export default function RegistrationDeskPage({ mode, selectedPatient, setNotice 
   const [isRazorpayReady, setIsRazorpayReady] = useState(true);
   const [paymentConfirmed, setPaymentConfirmed] = useState(false);
   const [discountPercent, setDiscountPercent] = useState("");
+  const [discountFlat, setDiscountFlat] = useState("");
 
   const [departments, setDepartments] = useState<Department[]>([]);
   const [departmentInput, setDepartmentInput] = useState("");
@@ -792,13 +793,16 @@ const activeDepartments = (data.departments || []).filter((department) => {
           appointment_kind: appointmentForm.appointment_kind || "new", fee_kind: selectedAppointmentPatient?.eligible_for_free_followup ? "free_followup" : undefined,
           notes: buildAppointmentNotes() || undefined,
           consultation_fee: consultationFee,
-          discount_percent: applyPercentDiscount(consultationFee, discountPercent).pct || undefined,
+          ...(applyDiscount(consultationFee, discountPercent, discountFlat).flat > 0
+            ? { discount_amount: applyDiscount(consultationFee, discountPercent, discountFlat).flat }
+            : { discount_percent: applyDiscount(consultationFee, discountPercent, discountFlat).pct || undefined }),
           payment_mode: appointmentForm.payment_mode || "cash",
           operator_name: appointmentForm.operator_name.trim() || undefined,
         }),
       });
       setPaymentConfirmed(false);
       setDiscountPercent("");
+      setDiscountFlat("");
       setAppointmentForm((prev) => ({
         ...DEFAULT_APPOINTMENT_FORM,
         patient_type: prev.patient_type,
@@ -1714,10 +1718,14 @@ const activeDepartments = (data.departments || []).filter((department) => {
               </Label>
               <Label>
                 Discount (%)
-                <Input value={discountPercent} onChange={(event) => setDiscountPercent(cleanPercent(event.target.value))} placeholder="0" inputMode="decimal" disabled={!(Number(appointmentForm.consultation_fee) > 0)} />
+                <Input value={discountPercent} onChange={(event) => { setDiscountPercent(cleanPercent(event.target.value)); setDiscountFlat(""); }} placeholder="0" inputMode="decimal" disabled={!(Number(appointmentForm.consultation_fee) > 0)} />
+              </Label>
+              <Label>
+                Flat Discount (₹)
+                <Input value={discountFlat} onChange={(event) => { setDiscountFlat(cleanAmount(event.target.value)); setDiscountPercent(""); }} placeholder="0" inputMode="decimal" disabled={!(Number(appointmentForm.consultation_fee) > 0)} />
                 {Number(appointmentForm.consultation_fee) > 0 && (() => {
-                  const c = applyPercentDiscount(appointmentForm.consultation_fee, discountPercent);
-                  return <span style={{ display: "block", marginTop: 4, fontSize: 12, fontWeight: 700, color: "#1B3B5A" }}>{c.pct > 0 ? `${formatRupees(c.gross)} − ${c.pct}% = ` : ""}Payable {formatRupees(c.net)}</span>;
+                  const c = applyDiscount(appointmentForm.consultation_fee, discountPercent, discountFlat);
+                  return <span style={{ display: "block", marginTop: 4, fontSize: 12, fontWeight: 700, color: "#1B3B5A" }}>{c.discount > 0 ? `${formatRupees(c.gross)} − ${c.flat > 0 ? formatRupees(c.flat) : `${c.pct}%`} = ` : ""}Payable {formatRupees(c.net)}</span>;
                 })()}
               </Label>
               <Label style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: "8px", marginTop: "24px" }}>

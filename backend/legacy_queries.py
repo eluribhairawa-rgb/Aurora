@@ -2889,6 +2889,22 @@ def create_appointment(db, data):
         return appointment_id, token_no
 
 
+def effective_discount_percent(amount, percent, flat=None):
+    """Percentage to apply for a discount given either as a percent or as a flat rupee amount.
+    A flat amount (capped at the gross) is converted to its equivalent percentage so every
+    downstream calculation stays percentage based; the flat amount wins when both are sent."""
+    try:
+        flat_amt = float(flat or 0)
+    except (TypeError, ValueError):
+        raise ValueError("Discount amount must be a number.")
+    if flat_amt != flat_amt or flat_amt < 0:
+        raise ValueError("Discount amount cannot be negative.")
+    gross = float(amount or 0)
+    if flat_amt > 0 and gross > 0:
+        return min(flat_amt, gross) / gross * 100.0
+    return float(percent or 0)
+
+
 def apply_percent_discount(amount, percent):
     """(discount_amount, net_amount) for a percentage discount, rounded to paise.
     The percentage must be 0-100; anything else raises ValueError."""
@@ -2910,7 +2926,7 @@ def create_op_appointment_with_invoice(db, payload, consultation_fee, username):
     import re
     from datetime import datetime
     gross_fee = float(consultation_fee or 0)
-    discount_pct = float(payload.get("discount_percent") or 0)
+    discount_pct = effective_discount_percent(gross_fee, payload.get("discount_percent"), payload.get("discount_amount"))
     discount_amount, consultation_fee = apply_percent_discount(gross_fee, discount_pct)
     with get_connection(db) as conn:
         # 1. Create Appointment (Inlined logic to avoid nested commits)

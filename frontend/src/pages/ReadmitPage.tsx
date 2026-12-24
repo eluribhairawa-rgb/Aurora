@@ -11,7 +11,7 @@ import { formatDateTimeIST, getISTDateTimeKey, getTimestamp, stripUploadTimestam
 import { printViaIframe } from "../lib/printViaIframe";
 import { PRINT_BRAND_HEADER_DATA_URI, PRINT_WATERMARK_DATA_URI } from "../lib/printBrand";
 import type { DocumentItem, Notice, Patient } from "../types";
-import { applyPercentDiscount, cleanPercent, formatRupees } from "../lib/discount";
+import { applyDiscount, cleanAmount, cleanPercent, formatRupees } from "../lib/discount";
 import { describeFeeQuote, useFeeQuote } from "../lib/doctorDirectory";
 
 type ProfileUpdates = {
@@ -159,7 +159,8 @@ export default function ReadmitPage({ onSelect, setNotice, onReadmitComplete, oc
   const [doctorDepartment, setDoctorDepartment] = useState("");
   const [reviewFee, setReviewFee] = useState("");
   const [discountPercent, setDiscountPercent] = useState("");
-  const feeCalc = applyPercentDiscount(reviewFee, discountPercent);
+  const [discountFlat, setDiscountFlat] = useState("");
+  const feeCalc = applyDiscount(reviewFee, discountPercent, discountFlat);
   // A re-visit pays the review fee only within the doctor's consultation validity; after it
   // the server charges the consultation fee again, so show what it will charge.
   const feeQuote = useFeeQuote(doctorName, activePatient?.patient_id);
@@ -421,6 +422,7 @@ export default function ReadmitPage({ onSelect, setNotice, onReadmitComplete, oc
     setProfileUpdates(normalizeProfile(patient));
     setPaymentMode("");
     setDiscountPercent("");
+    setDiscountFlat("");
     setReadmitValidationErrors({});
     // Fetch full patient details and auto-fill previous consultation details
     try {
@@ -776,7 +778,7 @@ export default function ReadmitPage({ onSelect, setNotice, onReadmitComplete, oc
           appointment_kind: "follow_up",
           notes: finalNotes,
           consultation_fee: Number(reviewFee) || 0,
-          discount_percent: feeCalc.pct || undefined,
+          ...(feeCalc.flat > 0 ? { discount_amount: feeCalc.flat } : { discount_percent: feeCalc.pct || undefined }),
           payment_mode: paymentMode || "cash",
         }),
       });
@@ -1064,6 +1066,7 @@ export default function ReadmitPage({ onSelect, setNotice, onReadmitComplete, oc
                             const value = event.target.value;
                             setDoctorName(value);
                             setDiscountPercent("");
+                            setDiscountFlat("");
                             const match = getDoctorScheduleForName(value);
                             if (match) {
                               setReviewFee(String(match.review_fee ?? match.consultation_fee ?? ""));
@@ -1115,10 +1118,14 @@ export default function ReadmitPage({ onSelect, setNotice, onReadmitComplete, oc
                       </Label>
                       <Label>
                         <span className="label-text">Discount (%)</span>
-                        <Input value={discountPercent} onChange={(event) => setDiscountPercent(cleanPercent(event.target.value))} placeholder="0" inputMode="decimal" aria-label="Discount percent" disabled={!(Number(reviewFee) > 0)} />
+                        <Input value={discountPercent} onChange={(event) => { setDiscountPercent(cleanPercent(event.target.value)); setDiscountFlat(""); }} placeholder="0" inputMode="decimal" aria-label="Discount percent" disabled={!(Number(reviewFee) > 0)} />
+                      </Label>
+                      <Label>
+                        <span className="label-text">Flat Discount (₹)</span>
+                        <Input value={discountFlat} onChange={(event) => { setDiscountFlat(cleanAmount(event.target.value)); setDiscountPercent(""); }} placeholder="0" inputMode="decimal" aria-label="Flat discount amount" disabled={!(Number(reviewFee) > 0)} />
                         {Number(reviewFee) > 0 && (
                           <span style={{ display: "block", marginTop: 4, fontSize: 12, fontWeight: 700, color: "#1B3B5A" }}>
-                            {feeCalc.pct > 0 ? `${formatRupees(feeCalc.gross)} − ${feeCalc.pct}% = ` : ""}Payable {formatRupees(feeCalc.net)}
+                            {feeCalc.discount > 0 ? `${formatRupees(feeCalc.gross)} − ${feeCalc.flat > 0 ? formatRupees(feeCalc.flat) : `${feeCalc.pct}%`} = ` : ""}Payable {formatRupees(feeCalc.net)}
                           </span>
                         )}
                       </Label>

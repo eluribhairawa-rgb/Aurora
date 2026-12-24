@@ -10,7 +10,7 @@ import { buildPrintDocumentHtml, buildPrintLabelsHtml } from "../../lib/printTem
 import { downloadCsv } from "../../lib/csvExport";
 import { printCreditNote } from "../../lib/creditNote";
 import type { CreditNote } from "../../lib/creditNote";
-import { cleanPercent } from "../../lib/discount";
+import { cleanAmount, cleanPercent } from "../../lib/discount";
 import { COUNTRY_CODE_RULES, COUNTRY_CODES, parsePhoneInput, validateMobileByCountry, withCountryCode, splitStoredPhone, toWhatsAppNumber } from "../../lib/phone";
 import PharmacyBillEditModal from "../../components/PharmacyBillEditModal";
 
@@ -226,6 +226,8 @@ export default function PharmacyOpDispense({ setNotice, onNavigate, canEdit = fa
   const [cart, setCart] = useState<CartItem[]>([]);
   // One bill-level discount (%) applied to every line; totals, print and the saved sale all follow it.
   const [billDiscount, setBillDiscount] = useState("");
+  // Optional flat (₹) bill discount; it is spread over every line as the equivalent percentage.
+  const [billDiscountFlat, setBillDiscountFlat] = useState("");
   const [paymentMode, setPaymentMode] = useState<string>("cash");
   const [dispenseStockSource, setDispenseStockSource] = useState<"CASH" | "INSURANCE">("CASH");
   const [insuranceVerifyRef, setInsuranceVerifyRef] = useState("");
@@ -634,9 +636,11 @@ export default function PharmacyOpDispense({ setNotice, onNavigate, canEdit = fa
   };
 
   useEffect(() => {
-    const pct = Math.max(0, Math.min(100, Number(billDiscount) || 0));
-    setCart((prev) => (prev.some((c) => c.discount_percent !== pct) ? prev.map((c) => ({ ...c, discount_percent: pct })) : prev));
-  }, [billDiscount, cart.length]);
+    const flat = Math.max(0, Number(billDiscountFlat) || 0);
+    const base = cart.reduce((t, c) => t + c.unit_price * c.quantity, 0);
+    const pct = flat > 0 ? (base > 0 ? Math.min(100, (flat / base) * 100) : 0) : Math.max(0, Math.min(100, Number(billDiscount) || 0));
+    setCart((prev) => (prev.some((c) => Math.abs(c.discount_percent - pct) > 1e-9) ? prev.map((c) => ({ ...c, discount_percent: pct })) : prev));
+  }, [billDiscount, billDiscountFlat, cart]);
 
   const handleUpdateCartDiscount = (index: number, disc: number) => {
     const updated = [...cart];
@@ -1026,6 +1030,7 @@ export default function PharmacyOpDispense({ setNotice, onNavigate, canEdit = fa
       setPrintModalOpen(true);
       setCart([]);
       setBillDiscount("");
+      setBillDiscountFlat("");
       setLoadedRx(null);
       setPaymentType("full");
       setPaidAmountInput("");
@@ -1747,7 +1752,7 @@ export default function PharmacyOpDispense({ setNotice, onNavigate, canEdit = fa
                     type="button"
                     className="ui-button ghost"
                     style={{ color: "#e11d48", fontSize: "0.8rem", padding: 0 }}
-                    onClick={() => { setCart([]); setBillDiscount(""); }}
+                    onClick={() => { setCart([]); setBillDiscount(""); setBillDiscountFlat(""); }}
                   >
                     Clear Cart
                   </button>
@@ -2078,13 +2083,29 @@ export default function PharmacyOpDispense({ setNotice, onNavigate, canEdit = fa
                       type="text"
                       inputMode="decimal"
                       value={billDiscount}
-                      onChange={(e) => setBillDiscount(cleanPercent(e.target.value))}
+                      onChange={(e) => { setBillDiscount(cleanPercent(e.target.value)); setBillDiscountFlat(""); }}
                       placeholder="0"
                       disabled={cart.length === 0}
                       aria-label="Discount percent"
                       style={{ width: 70, padding: "4px 8px", borderRadius: 6, border: "1px solid #cbd5e1", textAlign: "right", fontWeight: 700 }}
                     />
                     <span style={{ fontWeight: 700 }}>%</span>
+                  </span>
+                </div>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", color: "#475569" }}>
+                  <span>Flat Discount (₹):</span>
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={billDiscountFlat}
+                      onChange={(e) => { setBillDiscountFlat(cleanAmount(e.target.value)); setBillDiscount(""); }}
+                      placeholder="0"
+                      disabled={cart.length === 0}
+                      aria-label="Flat discount amount"
+                      style={{ width: 70, padding: "4px 8px", borderRadius: 6, border: "1px solid #cbd5e1", textAlign: "right", fontWeight: 700 }}
+                    />
+                    <span style={{ fontWeight: 700 }}>₹</span>
                   </span>
                 </div>
                 <div style={{ display: "flex", justifyContent: "space-between", color: "#16a34a" }}>
