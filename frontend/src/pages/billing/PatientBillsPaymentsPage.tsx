@@ -1121,7 +1121,14 @@ export default function PatientBillsPaymentsPage({ setNotice, onNavigate, select
                               {getBillDateKey(b) ? ` · ${formatVisitDateLabel(getBillDateKey(b))}` : ""}
                             </div>
                           </td>
-                          <td style={{ fontWeight: 600 }}>₹{fmt(bTotal)}</td>
+                          <td style={{ fontWeight: 600 }}>
+                            ₹{fmt(bTotal)}
+                            {Number(b.discount_amount ?? b.discount ?? 0) > 0 && (
+                              <div style={{ fontSize: "0.7rem", fontWeight: 600, color: "#b45309" }}>
+                                after ₹{fmt(Number(b.discount_amount ?? b.discount))} discount
+                              </div>
+                            )}
+                          </td>
                           <td style={{ color: "#64748b" }}>₹{fmt(bPaid)}</td>
                           <td style={{ fontWeight: 700, color: bDue > 0 ? "#0f172a" : "#10b981" }}>
                             ₹{fmt(bDue)}
@@ -1225,6 +1232,22 @@ export default function PatientBillsPaymentsPage({ setNotice, onNavigate, select
                         <td>1</td>
                         <td style={{ textAlign: "right", fontWeight: 700 }}>₹{fmt(expandedBill.total_amount)}</td>
                       </tr>
+                    )}
+                    {Number(expandedBill.discount_amount ?? expandedBill.discount ?? 0) > 0 && (
+                      <>
+                        <tr style={{ background: "#f8fafc", borderTop: "2px solid #e2e8f0" }}>
+                          <td colSpan={2} style={{ textAlign: "right", color: "#475569", fontWeight: 600 }}>Total before discount:</td>
+                          <td style={{ textAlign: "right", fontWeight: 700 }}>₹{fmt(Number(expandedBill.total_amount ?? 0) + Number(expandedBill.discount_amount ?? expandedBill.discount ?? 0) - Number(expandedBill.tax_amount ?? expandedBill.tax ?? 0))}</td>
+                        </tr>
+                        <tr style={{ background: "#fffbeb" }}>
+                          <td colSpan={2} style={{ textAlign: "right", color: "#b45309", fontWeight: 700 }}>Discount applied:</td>
+                          <td style={{ textAlign: "right", color: "#b45309", fontWeight: 800 }}>-₹{fmt(expandedBill.discount_amount ?? expandedBill.discount)}</td>
+                        </tr>
+                        <tr style={{ background: "#f8fafc" }}>
+                          <td colSpan={2} style={{ textAlign: "right", color: "#0f172a", fontWeight: 700 }}>Net bill (after discount):</td>
+                          <td style={{ textAlign: "right", fontWeight: 800 }}>₹{fmt(expandedBill.total_amount)}</td>
+                        </tr>
+                      </>
                     )}
                     {expandedBill.paid_amount > 0 && (
                       <tr style={{ background: "#f8fafc" }}>

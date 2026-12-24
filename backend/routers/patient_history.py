@@ -59,7 +59,7 @@ def _bills_sections(cursor, patient_id: str, hospital_id: int) -> list[dict]:
     bills_sec = _section(
         cursor,
         "Bills & Payments",
-        ["Date", "Invoice", "Paid For", "Mode", "Payer", "Total", "Paid", "Credited", "Refunded", "Due", "Receipt", "Status"],
+        ["Date", "Invoice", "Paid For", "Mode", "Payer", "Total Before Discount", "Discount", "Total After Discount", "Paid", "Credited", "Refunded", "Due", "Receipt", "Status"],
         f"""SELECT i.created_at,
                    i.invoice_no,
                    {paid_for_expr},
@@ -70,6 +70,8 @@ def _bills_sections(cursor, patient_id: str, hospital_id: int) -> list[dict]:
                        THEN 'Insurance'
                        ELSE 'Self'
                    END,
+                   COALESCE(NULLIF(i.subtotal, 0), i.total_amount + COALESCE(i.discount, 0)),
+                   COALESCE(i.discount, 0),
                    i.total_amount,
                    COALESCE(i.paid_amount, 0),
                    COALESCE(i.credited_amount, 0),
@@ -346,8 +348,9 @@ def patient_module_history(
                 _section(
                     cursor,
                     "8. Invoices & Billing Summary",
-                    ["Date", "Invoice", "Module", "Total", "Paid", "Credited", "Refunded", "Due", "Status"],
-                    f"""SELECT created_at, invoice_no, module, total_amount, COALESCE(paid_amount, 0),
+                    ["Date", "Invoice", "Module", "Total Before Discount", "Discount", "Total After Discount", "Paid", "Credited", "Refunded", "Due", "Status"],
+                    f"""SELECT created_at, invoice_no, module, COALESCE(NULLIF(subtotal, 0), total_amount + COALESCE(discount, 0)),
+                               COALESCE(discount, 0), total_amount, COALESCE(paid_amount, 0),
                                COALESCE(credited_amount, 0), COALESCE(refunded_amount, 0), due_amount,
                                CASE WHEN COALESCE(is_cancelled, FALSE) THEN 'cancelled' ELSE payment_status END
                         FROM invoices

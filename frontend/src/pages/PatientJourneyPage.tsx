@@ -112,7 +112,7 @@ const HISTORY_FULL_PAGE: Record<HistoryModule, { page: string; storageKey: strin
   diagnostics: { page: "", storageKey: "selected_diag_patient", label: "Diagnostics" },
   discharge: { page: "billing-ip-discharge", storageKey: "selected_discharge_admission", label: "IP Discharge Billing" },
 };
-const HISTORY_MONEY = /^(total|paid|due|amount|unit price|used|refunded|rate|gst|tax|fee)/i;
+const HISTORY_MONEY = /^(total|discount|paid|due|amount|unit price|used|refunded|rate|gst|tax|fee)/i;
 
 type Journey = {
   patient: { patient_id: string; name: string; age: number | null; gender: string | null; phone?: string | null; phone_country_code?: string | null; address?: string | null; email?: string | null };
